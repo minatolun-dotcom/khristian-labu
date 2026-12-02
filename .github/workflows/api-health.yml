@@ -2,9 +2,9 @@ name: API uptime check
 
 on:
   schedule:
-    # Hourly: a Worker that is deleted (taking its custom domain with it) turns the
-    # app's admin sign-in into a bare "Failed to fetch", so the outage should surface
-    # here rather than in a user report.
+    # Hourly: a Worker that is deleted (taking its custom domain with it) leaves the
+    # app's admin sign-in saying the cloud is unreachable, so the outage should
+    # surface here rather than in a user report.
     - cron: '23 * * * *'
   push:
     branches: [main]

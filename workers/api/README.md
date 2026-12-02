@@ -10,7 +10,7 @@ Production:
 - URL: `https://api.labu.lengkhawm.online`
 - D1: `labu-prod` (`e141007a-d35c-4060-b75a-47cac022f440`, APAC)
 - Config: `workers/api/wrangler.prod.jsonc`
-- Data: 772 published edits, 2 approved proposals, publish version 772
+- Data: 768 published edits, 6 proposals (5 approved), publish version 780 (checked 2026-12-02)
 
 Staging:
 
@@ -75,9 +75,12 @@ workers/api/wrangler.prod.jsonc` for every `secret put`.
 
 ## If the Worker disappears
 
-A deleted Worker takes its custom-domain DNS record with it, so every client sees
-a bare "Failed to fetch" on admin sign-in. That happened to both `labu-api` and
+A deleted Worker takes its custom-domain DNS record with it, so admin sign-in
+cannot reach the API at all (older builds showed a bare "Failed to fetch"; current
+ones say the cloud is unreachable). That happened to both `labu-api` and
 `labu-api-staging` on 2026-12-02; the D1 databases, Pages and R2 were untouched.
+The full write-up, including the revoked CI token that hid the outage, is the
+2026-12-02 entry in `CLOUDFLARE-MIGRATION.md`.
 
 - **Detection:** `.github/workflows/api-health.yml` runs `npm run health:api`
   every hour against the public hostnames and fails the job. Locally:
@@ -94,6 +97,14 @@ npx wrangler secret put SETUP_TOKEN --config workers/api/wrangler.prod.jsonc
 npm run health:api
 ```
 
+- **What the CI token needs:** Workers Scripts:Edit, Cloudflare Pages set to
+  **Edit** (a Read grant passes `pages project list` and then fails every deploy
+  on the upload-token route), D1:Edit, Workers R2 Storage:Edit, Account
+  Settings:Read, and Zone Workers Routes:Edit on `lengkhawm.online`. A revoked
+  token answers
+  `Invalid access token [code: 9109]` on every call; the restore workflow checks
+  it first and names the fix. Store it as the repository secret
+  `CLOUDFLARE_API_TOKEN`.
 - **Who did it:** Cloudflare deletes a script's request metrics with the script,
   so analytics cannot date the deletion and local wrangler logs only show deploys.
   The audit trail is Dashboard → Manage Account → Audit Log, filtered on

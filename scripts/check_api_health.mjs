@@ -1,6 +1,7 @@
 // Is the public API actually reachable, or only "deployed"? A deleted Worker takes
-// its custom-domain DNS record with it, and the app then reports the same vague
-// "Failed to fetch" as an offline phone. This walks the path the app walks — public
+// its custom-domain DNS record with it, and the app then says it cannot reach the
+// cloud (the raw browser reason, "Failed to fetch", is hidden from the user).
+// This walks the path the app walks — public
 // DNS, the health route, the publish layer, the CORS preflight and the sign-in
 // endpoint — so a missing Worker is named at the layer that broke.
 //
@@ -106,8 +107,9 @@ await check('/api/published-edits serves the overlay', async () => {
 });
 
 // The exact path the admin login takes. Bad credentials must produce a JSON 401
-// carrying CORS headers — a thrown network error here is what users see as
-// "Failed to fetch", and a 5xx means Better Auth or the D1 binding is broken.
+// carrying CORS headers — a thrown network error here is a request that never
+// reached the API (which the app reports as unreachable), and a 5xx means Better
+// Auth or the D1 binding is broken.
 await check('/api/login rejects bad credentials with JSON + CORS', async () => {
   const { r, json } = await req('/api/login', {
     method: 'POST',
