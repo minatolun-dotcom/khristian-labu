@@ -1,0 +1,42 @@
+name: API uptime check
+
+on:
+  schedule:
+    # Hourly: a Worker that is deleted (taking its custom domain with it) turns the
+    # app's admin sign-in into a bare "Failed to fetch", so the outage should surface
+    # here rather than in a user report.
+    - cron: '23 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/check_api_health.mjs'
+      - '.github/workflows/api-health.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-health
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # No npm ci: the script only uses fetch and AbortSignal.
+      - name: Production API answers on its public hostname
+        run: node scripts/check_api_health.mjs https://api.labu.lengkhawm.online https://labu.lengkhawm.online
+
+      # Staging is advisory: only production is user-facing.
+      - name: Staging API answers on its public hostname
+        continue-on-error: true
+        run: node scripts/check_api_health.mjs https://api-staging.labu.lengkhawm.online https://staging.labu.lengkhawm.online

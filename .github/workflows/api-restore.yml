@@ -1,0 +1,95 @@
+name: Restore the API Worker
+
+# Why this exists: on 2026-12-02 the production and staging Workers were deleted
+# from the Cloudflare account (no trace in this repo or in local wrangler logs, so it
+# came from the dashboard or an API token). The app then showed only "Failed to
+# fetch" on admin sign-in, and the fix was a redeploy plus re-setting two secrets.
+#
+# This job does that automatically when the hourly uptime check goes red. It only
+# acts when the script is genuinely absent (error 10007), so a Cloudflare blip or a
+# DNS hickup does not trigger a pointless redeploy.
+
+on:
+  workflow_run:
+    workflows: ["API uptime check"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-restore
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Is the production Worker still deployed?
+        id: probe
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          out=$(npx --no-install wrangler deployments list --config workers/api/wrangler.prod.jsonc 2>&1)
+          status=$?
+          echo "$out" | tail -20
+          if [ "$status" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif echo "$out" | grep -q "does not exist"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            # Unknown failure (auth scope, network): do not deploy blindly.
+            echo "exists=unknown" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not tell whether labu-api exists; not redeploying"
+          fi
+
+      - name: Redeploy the Worker
+        id: deploy
+        if: steps.probe.outputs.exists == 'false'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy --config workers/api/wrangler.prod.jsonc
+
+      # A re-created script starts with no secrets. These are the same two the Worker
+      # needs: BETTER_AUTH_SECRET signs the session cookies, SETUP_TOKEN guards the
+      # one-time setup routes.
+      - name: Restore the Worker secrets
+        if: steps.probe.outputs.exists == 'false' && steps.deploy.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BETTER_AUTH_SECRET:-}" ]; then
+            echo "::error::BETTER_AUTH_SECRET repository secret is missing; sign-in will fail until it is set"
+            exit 1
+          fi
+          printf '%s' "$BETTER_AUTH_SECRET" | npx --no-install wrangler secret put BETTER_AUTH_SECRET --config workers/api/wrangler.prod.jsonc
+          if [ -n "${SETUP_TOKEN:-}" ]; then
+            printf '%s' "$SETUP_TOKEN" | npx --no-install wrangler secret put SETUP_TOKEN --config workers/api/wrangler.prod.jsonc
+          fi
+
+      - name: Confirm the public API answers again
+        if: steps.probe.outputs.exists == 'false'
+        run: node scripts/check_api_health.mjs https://api.labu.lengkhawm.online https://labu.lengkhawm.online

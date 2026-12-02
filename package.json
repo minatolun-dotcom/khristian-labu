@@ -14,6 +14,7 @@
     "api:migrate:local": "wrangler d1 migrations apply labu-staging --local --config workers/api/wrangler.jsonc",
     "api:migrate:remote": "wrangler d1 migrations apply labu-staging --remote --config workers/api/wrangler.jsonc",
     "api:migrate:prod": "wrangler d1 migrations apply labu-prod --remote --config workers/api/wrangler.prod.jsonc",
+    "health:api": "node scripts/check_api_health.mjs",
     "api:export": "node scripts/export_supabase.mjs",
     "api:import": "node scripts/import_d1.mjs",
     "build": "npm run sync && npx cap build android",

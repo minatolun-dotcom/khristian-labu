@@ -69,8 +69,34 @@ npx wrangler secret put SETUP_TOKEN --config workers/api/wrangler.jsonc
 
 Production uses the same commands with `wrangler.prod.jsonc` and the `labu-prod`
 database (`npm run api:deploy:prod`, `npm run api:migrate:prod`). The production
-secrets live in gitignored `workers/api/.prod.vars`; use `--config
+values are also stored as the repository secrets `BETTER_AUTH_SECRET` and
+`SETUP_TOKEN` so the restore workflow below can re-apply them; use `--config
 workers/api/wrangler.prod.jsonc` for every `secret put`.
+
+## If the Worker disappears
+
+A deleted Worker takes its custom-domain DNS record with it, so every client sees
+a bare "Failed to fetch" on admin sign-in. That happened to both `labu-api` and
+`labu-api-staging` on 2026-12-02; the D1 databases, Pages and R2 were untouched.
+
+- **Detection:** `.github/workflows/api-health.yml` runs `npm run health:api`
+  every hour against the public hostnames and fails the job. Locally:
+  `npm run health:api`.
+- **Recovery:** `.github/workflows/api-restore.yml` redeploys and re-sets the two
+  secrets when that check fails *and* wrangler reports the script is really
+  missing (error 10007), then re-runs the health check. By hand:
+
+```sh
+npm run api:deploy:prod
+npx wrangler secret put BETTER_AUTH_SECRET --config workers/api/wrangler.prod.jsonc
+npx wrangler secret put SETUP_TOKEN --config workers/api/wrangler.prod.jsonc
+npm run health:api
+```
+
+- **Who did it:** Cloudflare deletes a script's request metrics with the script,
+  so analytics cannot date the deletion and local wrangler logs only show deploys.
+  The audit trail is Dashboard → Manage Account → Audit Log, filtered on
+  `workers.script.delete`; it records the actor, the token and the IP.
 
 ## Endpoints
 
