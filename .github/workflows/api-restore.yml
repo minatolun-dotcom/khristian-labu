@@ -13,6 +13,10 @@ on:
   workflow_run:
     workflows: ["API uptime check"]
     types: [completed]
+  # Daily: a revoked API token silently stops every deploy (that is what happened
+  # between 2026-11-26 and 2026-12-02), so prove the credential still works.
+  schedule:
+    - cron: '41 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,7 +28,7 @@ concurrency:
 
 jobs:
   restore:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,6 +44,25 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # A token that cannot deploy is invisible until someone tries to ship, so
+      # check both capabilities this workflow depends on before using them.
+      - name: The CI credential can still deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          who=$(npx --no-install wrangler whoami 2>&1 || true)
+          if echo "$who" | grep -qE 'Invalid access token|Authentication error|9109|code: 10000'; then
+            echo "::error::CLOUDFLARE_API_TOKEN is invalid or revoked. Create an account API token with Workers Scripts:Edit, Cloudflare Pages:Edit and D1:Edit, then run: gh secret set CLOUDFLARE_API_TOKEN"
+            exit 1
+          fi
+          echo "$who" | tail -4
+          if ! npx --no-install wrangler pages project list 2>&1 | tail -4; then
+            echo "::error::this token cannot list Pages projects, so website deploys will fail; it needs Cloudflare Pages:Edit"
+            exit 1
+          fi
 
       - name: Is the production Worker still deployed?
         id: probe
