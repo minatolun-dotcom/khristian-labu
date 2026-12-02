@@ -48,32 +48,41 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set +e
-          out=$(npx --no-install wrangler deployments list --config workers/api/wrangler.prod.jsonc 2>&1)
-          status=$?
-          echo "$out" | tail -20
-          if [ "$status" -eq 0 ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif echo "$out" | grep -q "does not exist"; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          else
-            # Unknown failure (auth scope, network): do not deploy blindly.
-            echo "exists=unknown" >> "$GITHUB_OUTPUT"
-            echo "::warning::could not tell whether labu-api exists; not redeploying"
-          fi
+          # The API rate-limits this route (10429), and a rate limit is not an
+          # answer, so retry before deciding anything.
+          for attempt in 1 2 3; do
+            out=$(npx --no-install wrangler deployments list --config workers/api/wrangler.prod.jsonc 2>&1)
+            status=$?
+            echo "$out" | tail -12
+            if [ "$status" -eq 0 ]; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if echo "$out" | grep -q "does not exist"; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::probe attempt $attempt did not answer; retrying"
+            sleep $((attempt * 10))
+          done
+          echo "exists=unknown" >> "$GITHUB_OUTPUT"
 
+      # The health check already failed, so recover even when the probe stayed
+      # inconclusive: deploying the same commit is idempotent, and the deploy is
+      # also what re-attaches a custom domain whose DNS record went missing.
       - name: Redeploy the Worker
         id: deploy
-        if: steps.probe.outputs.exists == 'false'
+        if: steps.probe.outputs.exists != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --no-install wrangler deploy --config workers/api/wrangler.prod.jsonc
 
-      # A re-created script starts with no secrets. These are the same two the Worker
-      # needs: BETTER_AUTH_SECRET signs the session cookies, SETUP_TOKEN guards the
-      # one-time setup routes.
-      - name: Restore the Worker secrets
-        if: steps.probe.outputs.exists == 'false' && steps.deploy.outcome == 'success'
+      # A re-created script starts with no secrets: BETTER_AUTH_SECRET signs the
+      # session cookies, SETUP_TOKEN guards the one-time setup routes. An existing
+      # script keeps its own values, so a recovery never reverts a rotation.
+      - name: Restore the Worker secrets if the script came back empty
+        if: steps.deploy.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -81,6 +90,11 @@ jobs:
           SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
         run: |
           set -euo pipefail
+          have=$(npx --no-install wrangler secret list --config workers/api/wrangler.prod.jsonc 2>&1 || true)
+          if echo "$have" | grep -q BETTER_AUTH_SECRET; then
+            echo "secrets already present on the script; leaving them untouched"
+            exit 0
+          fi
           if [ -z "${BETTER_AUTH_SECRET:-}" ]; then
             echo "::error::BETTER_AUTH_SECRET repository secret is missing; sign-in will fail until it is set"
             exit 1
@@ -91,5 +105,5 @@ jobs:
           fi
 
       - name: Confirm the public API answers again
-        if: steps.probe.outputs.exists == 'false'
+        if: steps.deploy.outcome == 'success'
         run: node scripts/check_api_health.mjs https://api.labu.lengkhawm.online https://labu.lengkhawm.online

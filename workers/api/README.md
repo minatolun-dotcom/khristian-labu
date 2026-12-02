@@ -82,9 +82,10 @@ a bare "Failed to fetch" on admin sign-in. That happened to both `labu-api` and
 - **Detection:** `.github/workflows/api-health.yml` runs `npm run health:api`
   every hour against the public hostnames and fails the job. Locally:
   `npm run health:api`.
-- **Recovery:** `.github/workflows/api-restore.yml` redeploys and re-sets the two
-  secrets when that check fails *and* wrangler reports the script is really
-  missing (error 10007), then re-runs the health check. By hand:
+- **Recovery:** `.github/workflows/api-restore.yml` redeploys when that check
+  fails, re-sets the two secrets only if the script came back without them, and
+  re-runs the health check. It retries the readiness probe because Cloudflare
+  rate-limits it (`10429`). By hand:
 
 ```sh
 npm run api:deploy:prod
