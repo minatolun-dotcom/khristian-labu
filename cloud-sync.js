@@ -45,19 +45,29 @@ async function cloudReq(path, opts) {
   if (hasBody) headers['Content-Type'] = 'application/json';
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), opts.timeout || 8000);
+  let r, text;
   try {
-    const r = await fetch(CLOUD_API + path, {
+    r = await fetch(CLOUD_API + path, {
       method: opts.method || (hasBody ? 'POST' : 'GET'),
       headers,
       credentials: 'include',
       body: hasBody ? JSON.stringify(opts.body) : undefined,
       signal: ctl.signal,
     });
-    const text = await r.text();
-    if (r.status === 401) { cloudAdmin = false; cloudSaveSession(null); }
-    if (!r.ok) throw new Error('cloud ' + r.status + ' ' + text.slice(0, 160));
-    return text ? JSON.parse(text) : null;
+    text = await r.text();
+  } catch (e) {
+    // fetch only rejects when no response arrived at all: the device is offline,
+    // DNS or TLS failed, the Worker is gone, or our own timeout fired. The raw
+    // reason is "Failed to fetch", which reads like an app bug, so name it and
+    // let cloudErrorText() write the sentence the user actually sees.
+    const unreachable = new Error(ctl.signal.aborted ? 'cloud timeout' : 'cloud unreachable');
+    unreachable.cloudUnreachable = true;
+    unreachable.timeout = ctl.signal.aborted;
+    throw unreachable;
   } finally { clearTimeout(timer); }
+  if (r.status === 401) { cloudAdmin = false; cloudSaveSession(null); }
+  if (!r.ok) throw new Error('cloud ' + r.status + ' ' + text.slice(0, 160));
+  return text ? JSON.parse(text) : null;
 }
 
 // Pull the approved layer (cached in IndexedDB so an offline start still has it).

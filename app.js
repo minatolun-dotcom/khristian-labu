@@ -1722,6 +1722,15 @@ async function cloudSetFilter(status) {
 }
 
 function cloudErrorText(error) {
+  // No response at all — see cloudReq(). "Failed to fetch" is a developer string
+  // that leaves a user no way to tell a dead Worker from a bad password.
+  if (error && error.cloudUnreachable) {
+    if (error.timeout) return 'The cloud service is taking too long to answer. Try again in a moment.';
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'You’re offline. Reconnect to the internet and try again.';
+    }
+    return 'Can’t reach the cloud service. It may be down for a moment — try again in a minute.';
+  }
   const raw = error && error.message ? error.message : 'Request failed';
   const brace = raw.indexOf('{');
   if (brace !== -1) {
