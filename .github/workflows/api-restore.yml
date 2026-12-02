@@ -59,10 +59,18 @@ jobs:
             exit 1
           fi
           echo "$who" | tail -4
-          if ! npx --no-install wrangler pages project list 2>&1 | tail -4; then
-            echo "::error::this token cannot list Pages projects, so website deploys will fail; it needs Cloudflare Pages:Edit"
+          # Listing Pages projects only needs Pages:Read, but shipping a site needs
+          # Pages:Edit. A read-only token passes the list and then fails a real
+          # deploy with "Authentication error [code: 10000]", so probe the route
+          # wrangler hits first instead. It is a GET and creates nothing.
+          pages_code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/khristian-labu/upload-token")
+          if [ "$pages_code" != "200" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN cannot write Cloudflare Pages (upload-token returned HTTP $pages_code), so website deploys will fail. Edit the token and set Cloudflare Pages to Edit (Read is not enough), then: gh secret set CLOUDFLARE_API_TOKEN"
             exit 1
           fi
+          echo "pages write access: ok"
 
       - name: Is the production Worker still deployed?
         id: probe
