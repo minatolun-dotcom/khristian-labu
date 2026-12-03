@@ -1,0 +1,103 @@
+name: D1 restore drill
+
+# Why: a backup that has never been restored is a guess. Once a month this takes
+# the newest nightly dump, imports it into a throwaway D1 database, and compares
+# the restored row counts with the INSERT statements the dump itself contains.
+# The scratch database is deleted whether the drill passes or fails.
+
+on:
+  schedule:
+    # 03:43 UTC on the 1st: after the 03:17 nightly export has landed.
+    - cron: '43 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d1-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DRILL_DB: labu-restore-drill
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Wrangler has no object-list command, so ask the R2 API for the prefix and
+      # take the lexicographically last key (timestamps sort correctly).
+      - name: Pick the newest nightly backup
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/labu-backups/objects?prefix=d1/labu-prod-&per_page=1000" \
+            > objects.json
+          key=$(node -e '
+            const rows = JSON.parse(require("fs").readFileSync("objects.json", "utf8")).result || [];
+            const keys = rows.map(o => o.key).filter(k => k && k.endsWith(".sql.gz")).sort();
+            if (!keys.length) { console.error("no nightly dump under labu-backups/d1/"); process.exit(1); }
+            process.stdout.write(keys[keys.length - 1]);
+          ')
+          echo "KEY=$key" >> "$GITHUB_ENV"
+          echo "newest backup: $key"
+
+      - name: Download and unpack the dump
+        run: |
+          npx --no-install wrangler r2 object get "labu-backups/$KEY" --file drill.sql.gz --remote
+          gunzip drill.sql.gz
+
+      # A previous run that died before cleanup must not block this one, and D1
+      # names are unique per account.
+      - name: Drop a leftover drill database
+        run: npx --no-install wrangler d1 delete "$DRILL_DB" --skip-confirmation || true
+
+      - name: Create the scratch database
+        run: npx --no-install wrangler d1 create "$DRILL_DB"
+
+      - name: Import the dump
+        run: npx --no-install wrangler d1 execute "$DRILL_DB" --remote --file drill.sql --yes
+
+      # Compare against the dump's own INSERT count rather than production: the
+      # database may legitimately change between the export and this drill.
+      - name: Compare restored rows with the dump
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 execute "$DRILL_DB" --remote --json \
+            --command "select (select count(*) from published_edits) as edits, (select count(*) from user) as users, (select count(*) from d1_migrations) as migrations" \
+            > restored.json 2>/dev/null
+          node -e '
+            const fs = require("fs");
+            const row = JSON.parse(fs.readFileSync("restored.json", "utf8"))[0].results[0];
+            const sql = fs.readFileSync("drill.sql", "utf8");
+            const count = name => (sql.match(new RegExp("^INSERT INTO \"" + name + "\"", "gm")) || []).length;
+            const want = {
+              edits: count("published_edits"),
+              users: count("user"),
+              migrations: count("d1_migrations"),
+            };
+            console.log("dump declares", JSON.stringify(want), "restored", JSON.stringify(row));
+            for (const key of Object.keys(want)) {
+              if (Number(row[key]) !== want[key]) {
+                console.error("MISMATCH: " + key + " restored " + row[key] + ", dump has " + want[key]);
+                process.exit(1);
+              }
+            }
+          '
+
+      - name: Delete the scratch database
+        if: always()
+        run: npx --no-install wrangler d1 delete "$DRILL_DB" --skip-confirmation || true

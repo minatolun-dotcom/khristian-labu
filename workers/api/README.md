@@ -222,6 +222,15 @@ npx wrangler d1 execute labu-prod-restore --remote --file restore.sql
 Check it with `select count(*) from published_edits` (768 at the last audit)
 before pointing `workers/api/wrangler.prod.jsonc` at the new `database_id`.
 
+Nightly dumps self-expire: the R2 lifecycle rule `d1-nightly-90d` deletes
+`d1/labu-prod-*` objects after 90 days. The `2026-11-23` baseline lives under
+different prefixes and is deliberately left alone.
+
+`.github/workflows/d1-restore-drill.yml` proves the path monthly (03:43 UTC on
+the 1st, or on demand): it imports the newest dump into a throwaway
+`labu-restore-drill` database, compares the restored row counts with the INSERT
+statements in the dump, and deletes the database in an `always()` step.
+
 ## Google sign-in (not configured yet)
 
 No Google OAuth client credentials are present in this repository or `.env`.
