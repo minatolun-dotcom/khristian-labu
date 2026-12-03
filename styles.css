@@ -496,6 +496,9 @@ body[data-view="list"] #listFastScroll.on{display:block;pointer-events:auto;}
 .ce-key-step{width:24px;height:24px;border-radius:50%;border:none;background:var(--bg2);color:var(--text2);font-family:inherit;font-size:1rem;line-height:1;cursor:pointer;transition:background-color .15s,color .15s;}
 .ce-key-step:hover{background:var(--select-soft);color:var(--select);}
 .ce-count{font-size:.72rem;color:var(--text3);font-variant-numeric:tabular-nums;}
+.ce-suggest{appearance:none;border:1px solid var(--border);background:var(--bg3);color:var(--text2);font:inherit;font-size:.74rem;padding:5px 10px;border-radius:999px;cursor:pointer;white-space:nowrap;}
+.ce-suggest:hover{border-color:var(--accent);color:var(--text);}
+.ce-suggest:active{transform:translateY(1px);}
 .ce-status{font-size:.72rem;color:var(--text3);min-height:1em;max-width:40ch;}
 .ce-status.bad{color:#e5827a;}
 .ce-tip{font-size:.72rem;color:var(--text3);margin-left:auto;}

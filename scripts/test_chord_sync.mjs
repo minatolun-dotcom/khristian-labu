@@ -234,8 +234,14 @@ try {
   await admin.page.fill('#adminAccountLogin', 'admin@example.com');
   await admin.page.fill('#adminAccountPass', 'test-password');
   await admin.page.click('#adminAccountSignInBtn');
-  await admin.page.waitForFunction(() =>
-    document.getElementById('cloudPanel')?.textContent.includes('Review queue'), null, { timeout: 10000 });
+  // The panel paints its cached queue first (empty on a fresh device, so it
+  // shows "Loading pending…") and repaints when the network answers. Waiting
+  // only for the heading would read the placeholder, so wait for it to clear.
+  await admin.page.waitForFunction(() => {
+    const panel = document.getElementById('cloudPanel');
+    return panel && panel.textContent.includes('Review queue')
+      && !panel.querySelector('.cloud-loading');
+  }, null, { timeout: 10000 });
   const queueText = await admin.page.textContent('#cloudPanel');
   check('the admin sees both chord proposals',
     queueText.includes('Chord chart') && (await admin.page.locator('#cloudPanel [data-action="cloudApprove"]').count()) === 2,

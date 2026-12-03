@@ -2247,6 +2247,59 @@ async function loadChordCharts() {
     });
   } catch (e) { /* chord charts are optional offline data */ }
 }
+// Chord proposals derived from the printed solfa melody
+// (scripts/suggest_chords.py). Editor-only aid: fetched on demand, applied as
+// one undoable edit, and never saved until the admin presses Save.
+let CHORD_SUGGESTIONS = null;
+let _chordSuggestionsPending = null;
+async function loadChordSuggestions() {
+  if (CHORD_SUGGESTIONS) return CHORD_SUGGESTIONS;
+  if (!_chordSuggestionsPending) {
+    _chordSuggestionsPending = fetch('chord-suggestions.json', { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => (CHORD_SUGGESTIONS = data && typeof data === 'object' ? data : {}))
+      .catch(() => (CHORD_SUGGESTIONS = {}));
+  }
+  return _chordSuggestionsPending;
+}
+async function ceSuggest() {
+  const data = await loadChordSuggestions();
+  const sug = data[CE.songId];
+  if (!sug || !Array.isArray(sug.lines) || !sug.lines.length) {
+    ceFlashStatus('No printed melody for this song yet', true);
+    return;
+  }
+  const next = CE.blocks.map(block => (block.lines || []).map((line, li) => {
+    const specs = sug.lines[li];
+    const len = String(line.lyric || '').length;
+    if (!specs || !len) return null;
+    const seen = new Set();
+    const chords = [];
+    specs.forEach(spec => {
+      if (!spec || !spec.ch || chordRootPc(spec.ch) == null) return;
+      const pos = Math.max(0, Math.min(len - 1, Math.round((Number(spec.at) || 0) * (len - 1))));
+      if (seen.has(pos)) return;
+      seen.add(pos);
+      chords.push({ pos: pos, ch: String(spec.ch) });
+    });
+    return chords;
+  }));
+  const total = next.reduce((n, lines) => n + lines.reduce((m, c) => m + (c ? c.length : 0), 0), 0);
+  if (!total) {
+    ceFlashStatus('No printed melody for this song yet', true);
+    return;
+  }
+  ceHistoryPush();
+  CE.blocks.forEach((block, bi) => {
+    (block.lines || []).forEach((line, li) => {
+      const chords = next[bi][li];
+      if (chords) line.chords = chords;
+    });
+  });
+  ceRender();
+  ceMarkDirty();
+  ceFlashStatus('Suggested ' + total + ' chords · Ctrl+Z to undo');
+}
 // Solfa sheets are local assets, never arbitrary URLs from a cloud/backup row.
 const SOLFA_SRC = /^assets\/solfa\/[A-Za-z0-9._-]+\.(?:avif|png|jpe?g|webp)$/;
 function safeSolfaSrc(src) {
@@ -8480,7 +8533,7 @@ const CLICK_ACTIONS = {
   restoreUpdate, closeSidebar, retryLoad, toggleFindReplace,
   openExportModal: () => openExportModal(),
   toggleAdminAdd: (el, event) => toggleAdminAdd(event), closeFindReplace, executeReplace, clearFindReplace, undoReplace,
-  saveSongbook, saveBook, saveSong, ceUndo, ceRedo, requestCloseChordEditor,
+  saveSongbook, saveBook, saveSong, ceUndo, ceRedo, ceSuggest, requestCloseChordEditor,
   saveChordEditor, ceCloseWheel, ceWheelDelete, closeImagePreview, confirmImageShare,
   closeChordPop, playChordPop, executeExport, createPlaylistFromModal, toggleFontMenu,
   createPlaylistFromSettings, manualCheckUpdate, backupData, resetLocalEdits,
