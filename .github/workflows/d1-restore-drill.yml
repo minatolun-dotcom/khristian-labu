@@ -101,3 +101,22 @@ jobs:
       - name: Delete the scratch database
         if: always()
         run: npx --no-install wrangler d1 delete "$DRILL_DB" --skip-confirmation || true
+
+  # Same reasoning as the nightly backup: an assigned issue notifies immediately,
+  # while a workflow-failure email can arrive long after the fact.
+  notify:
+    needs: [drill]
+    if: always() && needs.drill.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/notify_failure.sh "D1 restore drill failed" restore-drill-failure "The monthly restore drill could not import the newest dump or its row counts did not match."

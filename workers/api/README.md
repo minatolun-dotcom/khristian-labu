@@ -231,6 +231,11 @@ the 1st, or on demand): it imports the newest dump into a throwaway
 `labu-restore-drill` database, compares the restored row counts with the INSERT
 statements in the dump, and deletes the database in an `always()` step.
 
+If either job fails, `scripts/notify_failure.sh` opens a GitHub issue assigned
+to the repository owner (or comments on the open one), because the workflow
+failure email is not timely. Labels: `backup-failure` and
+`restore-drill-failure`; close the issue when a run is green again.
+
 ## Google sign-in (not configured yet)
 
 No Google OAuth client credentials are present in this repository or `.env`.

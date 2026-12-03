@@ -88,3 +88,23 @@ jobs:
             --file downloaded.gz --remote
           gzip -t downloaded.gz
           echo "restore point verified: labu-backups/$BACKUP_KEY"
+
+  # GitHub's workflow-failure email lagged by hours during the 2026-12-02 incident,
+  # so a failure also opens an issue assigned to the owner: assignment notifications
+  # are immediate and keep the failed run one click away.
+  notify:
+    needs: [backup]
+    if: always() && needs.backup.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/notify_failure.sh "Nightly D1 backup failed" backup-failure "The nightly production D1 export, its upload, or the read-back check failed."
