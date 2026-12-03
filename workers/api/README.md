@@ -99,7 +99,8 @@ npm run health:api
 
 - **What the CI token needs:** Workers Scripts:Edit, Cloudflare Pages set to
   **Edit** (a Read grant passes `pages project list` and then fails every deploy
-  on the upload-token route), D1:Edit, Workers R2 Storage:Edit, Account
+  on the upload-token route), D1:Edit (the nightly export cannot run on D1:Read),
+  Workers R2 Storage:Edit, Account
   Settings:Read, and Zone Workers Routes:Edit on `lengkhawm.online`. A revoked
   token answers
   `Invalid access token [code: 9109]` on every call; the restore workflow checks
@@ -201,6 +202,25 @@ Better Auth password hashes and must stay private.
 npx wrangler d1 export labu-prod --remote --config workers/api/wrangler.prod.jsonc \
   --output backups/d1/2026-11-23-prod/labu-prod.sql
 ```
+
+`.github/workflows/d1-backup.yml` repeats that export every night at 03:17 UTC,
+gzips it, uploads it to `labu-backups/d1/labu-prod-<UTC stamp>.sql.gz`, and then
+downloads it again to prove the archive is intact. The export endpoint needs
+**D1:Edit** on `CLOUDFLARE_API_TOKEN`: a D1:Read token can query but answers
+`Authentication error [code: 10000]` here.
+
+Restore into a fresh database instead of overwriting a live one:
+
+```sh
+npx wrangler r2 object get "labu-backups/d1/labu-prod-<stamp>.sql.gz" \
+  --file restore.sql.gz --remote
+gunzip restore.sql.gz
+npx wrangler d1 create labu-prod-restore
+npx wrangler d1 execute labu-prod-restore --remote --file restore.sql
+```
+
+Check it with `select count(*) from published_edits` (768 at the last audit)
+before pointing `workers/api/wrangler.prod.jsonc` at the new `database_id`.
 
 ## Google sign-in (not configured yet)
 

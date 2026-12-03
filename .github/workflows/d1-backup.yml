@@ -1,0 +1,90 @@
+name: Nightly D1 backup
+
+# Why this exists: D1 is the only copy of the approved edits, the review queue and
+# the admin accounts. Redeploying a missing Worker is routine (api-restore.yml), but
+# a dropped table or a bad migration has no recovery path. This keeps a dated SQL
+# dump in R2, outside the database's own failure domain.
+
+on:
+  schedule:
+    # 03:17 UTC: after the hourly health check, before the 04:41 restore probe.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # A token that can query D1 is not automatically allowed to export it: the
+      # export endpoint briefly locks the database and needs D1:Edit, so a D1:Read
+      # grant answers "Authentication error [code: 10000]". Say that plainly
+      # instead of leaving a nightly red run with no explanation.
+      - name: Export the production database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          sql="labu-prod-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          echo "DUMP_FILE=$sql" >> "$GITHUB_ENV"
+          if ! npx --no-install wrangler d1 export labu-prod --remote \
+              --config workers/api/wrangler.prod.jsonc --skip-confirmation \
+              --output "$sql" > export.log 2>&1; then
+            cat export.log
+            if grep -q 'Authentication error \[code: 10000\]' export.log; then
+              echo "::error::CLOUDFLARE_API_TOKEN cannot export D1. The export endpoint needs D1:Edit (a D1:Read token can query but not export). Edit the token, then: gh secret set CLOUDFLARE_API_TOKEN"
+            fi
+            exit 1
+          fi
+          ls -lh "$sql"
+
+      - name: Compress and upload to R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          gzip -9 "$DUMP_FILE"
+          gz="$DUMP_FILE.gz"
+          key="d1/$gz"
+          echo "BACKUP_KEY=$key" >> "$GITHUB_ENV"
+          if ! npx --no-install wrangler r2 object put "labu-backups/$key" \
+              --file "$gz" --remote --content-type application/gzip > r2.log 2>&1; then
+            cat r2.log
+            echo "::error::CLOUDFLARE_API_TOKEN cannot write labu-backups; it needs Workers R2 Storage:Edit"
+            exit 1
+          fi
+          cat r2.log
+          ls -lh "$gz"
+
+      # A backup nobody has read back is only a hope. Fetch the object and check
+      # the gzip stream end-to-end before this run may go green.
+      - name: Read the backup back from R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler r2 object get "labu-backups/$BACKUP_KEY" \
+            --file downloaded.gz --remote
+          gzip -t downloaded.gz
+          echo "restore point verified: labu-backups/$BACKUP_KEY"
