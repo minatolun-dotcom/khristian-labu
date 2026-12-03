@@ -1966,6 +1966,13 @@ input:focus,textarea:focus,select:focus{outline-width:1px!important;}
 /* --red is a fill colour; as text on the dark card it fails contrast, so errors use
    the ink variant (both themes define --red-ink against their own surface). */
 .cloud-err{color:var(--red-ink);font-size:.82rem;min-height:1.2em}
+/* Admin banner: outlives the action that discovered the Worker is unreachable. */
+.cloud-down-banner{display:flex;align-items:center;gap:.7rem;margin-bottom:1rem;padding:.7rem .85rem;border:1px solid rgba(224,96,85,.55);border-radius:var(--radius-sm);background:rgba(224,96,85,.08);color:var(--text2);font-size:.82rem;line-height:1.4;}
+.cloud-down-banner[hidden]{display:none;}
+.cloud-down-icon{flex:none;width:18px;height:18px;color:var(--rose);}
+.cloud-down-copy{display:flex;flex-direction:column;gap:.15rem;flex:1;min-width:0;}
+.cloud-down-title{font-size:.84rem;font-weight:600;color:var(--rose);}
+.cloud-down-retry{flex:none;white-space:nowrap;}
 .modal-wide{max-width:620px}
 .modal-sm{max-width:400px}
 .ce-title-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}

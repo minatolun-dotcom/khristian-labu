@@ -1741,6 +1741,52 @@ function cloudErrorText(error) {
   }
   return raw.replace(/^cloud \d+\s*/, '') || 'Request failed';
 }
+// An inline error under a form vanishes with the form, and the sync loop can fail
+// without any form on screen at all. The admin banner keeps the fact on the page
+// and clears itself only once a request answers again.
+function cloudBannerCopy(error) {
+  if (!error) return null;
+  if (error.timeout) return {
+    title: 'The cloud service is slow to answer',
+    text: 'It may be busy. Changes are saved on this device and will sync once it responds.',
+  };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return {
+    title: 'You’re offline',
+    text: 'Changes are saved on this device and will sync when you reconnect.',
+  };
+  return {
+    title: 'Can’t reach the cloud service',
+    text: 'It may be down for a moment. Changes are saved on this device and will sync when it’s back.',
+  };
+}
+function renderCloudDownBanner() {
+  const copy = cloudBannerCopy(typeof cloudDownError === 'function' ? cloudDownError() : null);
+  document.querySelectorAll('.cloud-down-banner').forEach(el => {
+    el.hidden = !copy;
+    if (!copy) return;
+    const title = el.querySelector('.cloud-down-title');
+    const text = el.querySelector('.cloud-down-text');
+    if (title) title.textContent = copy.title;
+    if (text) text.textContent = copy.text;
+  });
+}
+async function cloudProbe() {
+  if (!CLOUD_ON) return false;
+  try { await cloudReq('/api/health', { timeout: 6000 }); return true; }
+  catch (e) { return false; }
+}
+async function cloudBannerRetry(btn) {
+  if (!btn || btn.disabled) return;
+  const idle = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  try { await cloudProbe(); }
+  finally {
+    if (btn.isConnected) { btn.disabled = false; btn.textContent = idle; }
+    renderCloudDownBanner();
+  }
+}
+if (typeof window !== 'undefined') window.addEventListener('labu-cloud-status', renderCloudDownBanner);
 async function cloudSignInWith(login, pass, err, btn, passInput, onSuccess) {
   if (err) err.textContent = '';
   if (!login || !pass) {
@@ -6335,6 +6381,8 @@ function openSyncHistory() {
 function openAdminAccount(push) {
   showView('adminAccount');
   renderAdminAccount();
+  renderCloudDownBanner();
+  cloudProbe().then(renderCloudDownBanner);
   if (push !== false) navPush();
   window.scrollTo(0, 0);
 }
@@ -6628,6 +6676,10 @@ function adminDeleteUser(userId) {
 function openAdmin() {
   showView('admin'); currentListKind = 'admin';
   renderAdminPanel(); navPush();
+  // Paint the last known state at once, then confirm it: opening the page is a
+  // good moment to find out the cloud is gone before any edit is attempted.
+  renderCloudDownBanner();
+  cloudProbe().then(renderCloudDownBanner);
   // Manage Songs is a fresh page: never inherit the scroll of the list we left.
   window.scrollTo(0, 0);
 }
@@ -8437,7 +8489,7 @@ const CLICK_ACTIONS = {
   closeSolfaZoom, clearSearchHistory, clearOpenHistory, openSettings, cloudSignOut,
   openAdminAccount, adminAccountSignIn, adminChangePassword, adminAddAdmin,
   openAdminPasswordModal, openAdminAddAdminModal, openSyncHistory,
-  openAdminManageModal, adminSetOtherPassword,
+  openAdminManageModal, adminSetOtherPassword, cloudBannerRetry,
   adminOpenSetPass: el => openAdminSetPass(el.dataset.userId),
   adminDeleteUser: el => adminDeleteUser(el.dataset.userId),
   adminAccountSignOut: () => adminAccountSignOut(),

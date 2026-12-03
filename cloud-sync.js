@@ -29,6 +29,19 @@ let _cloudSyncing = false;
 // token is ever available to page script or localStorage.
 let _cloudSession = null;
 let _cloudCookieChecked = false;
+// Last observed reachability. A response of any status proves the Worker is up,
+// while a rejected fetch means nothing answered at all. The admin banner reads
+// this so a dead Worker is visible on the page, not only under whichever button
+// the admin happened to press.
+let _cloudDown = null;
+function cloudDownError() { return _cloudDown; }
+function cloudSetDown(err) {
+  const was = _cloudDown;
+  _cloudDown = err || null;
+  if (!was && !_cloudDown) return;                                  // already reachable
+  if (was && _cloudDown && was.timeout === _cloudDown.timeout) return; // same failure
+  try { window.dispatchEvent(new CustomEvent('labu-cloud-status')); } catch (e) {}
+}
 
 function cloudSession() {
   return _cloudSession && _cloudSession.api === CLOUD_API ? _cloudSession : null;
@@ -55,6 +68,8 @@ async function cloudReq(path, opts) {
       signal: ctl.signal,
     });
     text = await r.text();
+    // Any HTTP answer, even a 500, means the network path to the Worker works.
+    cloudSetDown(null);
   } catch (e) {
     // fetch only rejects when no response arrived at all: the device is offline,
     // DNS or TLS failed, the Worker is gone, or our own timeout fired. The raw
@@ -63,6 +78,7 @@ async function cloudReq(path, opts) {
     const unreachable = new Error(ctl.signal.aborted ? 'cloud timeout' : 'cloud unreachable');
     unreachable.cloudUnreachable = true;
     unreachable.timeout = ctl.signal.aborted;
+    cloudSetDown(unreachable);
     throw unreachable;
   } finally { clearTimeout(timer); }
   if (r.status === 401) { cloudAdmin = false; cloudSaveSession(null); }
