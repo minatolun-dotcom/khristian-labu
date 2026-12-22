@@ -404,10 +404,10 @@ def main():
     songs = load('songs.json')
     groups = [
         {'id': 'kl',   'name': 'Khristian Labu (EBC)',          'icon': '', 'desc': 'Biakna leh Phatna',        'books': ['B&P', 'BL', 'PN', 'SM']},
-        {'id': 'kbc',  'name': 'KBC Houbungla leh Ladeilhen',    'icon': '', 'desc': 'KBC literature',             'books': ['HB', 'LD', 'LC']},
+        {'id': 'kbc',  'name': 'Houbungla leh Ladeilhen (KBC)',    'icon': '', 'desc': 'KBC literature',             'books': ['HB', 'LD', 'LC']},
         {'id': 'zomi', 'name': 'Zomi Labu',                      'icon': '', 'desc': 'Galhiam, Tedim, Worship, Phatna', 'books': ['ZG', 'ZT', 'ZW', 'ZP']},
         {'id': 'la',   'name': 'La Thiangtho Vaiphei Labu',     'icon': '', 'desc': 'La, Thiangtho, Vaiphei',      'books': ['LT']},
-        {'id': 'geh',  'name': 'Gangte',                        'icon': '', 'desc': 'Gangte hymn collections',     'books': ['EH1', 'EH2', 'GK', 'GL']},
+        {'id': 'geh',  'name': 'Gangte Laa',                     'icon': '', 'desc': 'Gangte hymn collections',     'books': ['EH1', 'EH2', 'GK', 'GL']},
         {'id': 'mz',   'name': 'Khristian Hla Bu (Mizo)',      'icon': '', 'desc': 'Mizo hymnal (Zofate)',        'books': ['MZ']},
     ]
 

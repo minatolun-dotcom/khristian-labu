@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.89'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.90'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -2688,10 +2688,13 @@ function updateReaderSizeUI() {
   if (preview) preview.style.fontSize = readerFont + 'px';
 }
 function setReaderFont(v) {
+  const prevPx = Math.round(readerZoomFont);
   readerFont = clampReaderFont(v);
   localStorage.setItem('labu-reader-font', String(readerFont));
   applyReaderFontToReader(readerFont);
   updateReaderSizeUI();
+  if (readerFont !== readerZoomFont) haptic(4);
+  else if (Math.round(readerFont) !== prevPx) haptic(4);
 }
 
 // ponytail: the reader bar (font-size + line-spacing sliders) is always visible on
@@ -2774,14 +2777,26 @@ function syncPageFitLock() {
       return;
     }
     root.classList.remove('page-fit-lock');
-    const fits = root.scrollHeight <= window.innerHeight + 1;
+    // Small tolerance for subpixel/rounding differences between the browser's
+    // layout and the dynamic viewport height on mobile browsers.
+    const viewH = Math.max(window.innerHeight, window.visualViewport ? window.visualViewport.height : 0);
+    // Measure only the active view: hidden menus and fixed bars can add phantom
+    // height to document.scrollHeight and wrongly unlock a page that fits.
+    const active = document.querySelector('.view.active');
+    const tab = document.getElementById('tabBar');
+    const tabRect = tab ? tab.getBoundingClientRect() : null;
+    const tabH = (tabRect && tabRect.height > 0 && getComputedStyle(tab).display !== 'none') ? tabRect.height : 0;
+    const contentBottom = active ? (active.getBoundingClientRect().top + active.scrollHeight) : root.scrollHeight;
+    const fits = contentBottom <= viewH - tabH + 2;
     root.classList.toggle('page-fit-lock', fits);
     if (fits && window.scrollY) window.scrollTo(0, 0);
   });
 }
 if ('ResizeObserver' in window) new ResizeObserver(syncPageFitLock).observe(document.body);
 window.addEventListener('resize', syncPageFitLock);
+window.addEventListener('orientationchange', syncPageFitLock);
 window.addEventListener('load', syncPageFitLock);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', syncPageFitLock);
 function showView(v) {
   // Slide Studio is its own presenter view; leaving it ends its show.
   if (v !== 'studio' && window.LabuPresent && typeof window.LabuPresent.isStudioHost === 'function' && window.LabuPresent.isStudioHost()) {
@@ -3623,6 +3638,7 @@ function scheduleSwipePreviews() {
       const complete = () => {
         if (done) return; done = true;
         clearTimeout(finishTimer);
+        haptic(12);
         g.removeEventListener('transitionend', onEnd);
         // The incoming card is already in place. Swap the real reader to the
         // new song in the same frame, hide the preview, and clear transforms.
@@ -8726,6 +8742,17 @@ async function shareSolfaImage() {
   a.download = sheet.src.split('/').pop();
   document.body.appendChild(a); a.click(); a.remove();
 }
+
+// Light tap feedback for every interactive control that has no haptic of its own.
+// The haptic() throttle keeps a handler's own haptic from buzzing twice.
+(function attachTapHaptics() {
+  const SEL = 'button, a, [data-action], .cat-card, .song-item, .solfa-sheet, .tab, .sb-switch, .accent-swatch, input[type="range"]';
+  document.addEventListener('click', e => {
+    const el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+    if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+    haptic(7);
+  }, false);
+})();
 
 // ─── Delegated actions (CSP: no inline handlers) ───
 // Handlers live here, not in HTML attributes. The action name is allowlisted, so

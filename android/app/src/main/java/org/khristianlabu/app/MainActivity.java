@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
@@ -38,6 +39,8 @@ public class MainActivity extends BridgeActivity {
         // The app draws its own list rail; keep Android's stock scrollbar out of it.
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
+        // No stretch or glow when a swipe passes the top or bottom edge.
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.addJavascriptInterface(new ReadyBridge(), "KhristianSplash");
         updateInstaller = new UpdateInstaller(this, webView);
         webView.addJavascriptInterface(new UpdateBridge(), "KhristianUpdate");

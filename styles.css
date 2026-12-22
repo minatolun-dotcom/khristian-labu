@@ -2909,6 +2909,7 @@ body[data-view="review"] nav{display:none;}
     radial-gradient(ellipse 64% 42% at 8% -4%,rgba(120,104,74,.06) 0%,transparent 62%),
     radial-gradient(ellipse 58% 40% at 98% 104%,rgba(60,74,104,.04) 0%,transparent 64%);}
   body:not(.native-app) h1,body:not(.native-app) h2,body:not(.native-app) h3{font-family:'EB Garamond',Georgia,serif;font-weight:400;letter-spacing:-.01em;}
+  html,body{overscroll-behavior-y:none;}
   /* Mobile boot cover: the same Night Service brand scene as desktop. */
   body:not(.native-app) #bootLoader{background:#0B0B0C;padding:32px;}
   body:not(.native-app) #bootLoader::before{
@@ -2923,14 +2924,14 @@ body[data-view="review"] nav{display:none;}
     max-width:min(92vw,420px);color:#F4F3EF;
   }
   body:not(.native-app) .boot-mark{
-    width:60px;height:60px;border-radius:50%;object-fit:cover;
+    width:64px;height:64px;border-radius:50%;object-fit:cover;
     border:1px solid rgba(244,243,239,.18);margin-bottom:1.15rem;
   }
   body:not(.native-app) .boot-solfa{display:flex;align-items:center;gap:.3rem;margin-bottom:1rem;}
   body:not(.native-app) .boot-so{
     position:relative;display:inline-grid;place-items:center;width:1.28em;height:1.5em;
     font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-weight:700;
-    font-size:clamp(1.3rem,1.85vw,1.7rem);line-height:1;color:#8FBBFF;
+    font-size:clamp(1.55rem,5vw,1.95rem);line-height:1;color:#8FBBFF;
   }
   body:not(.native-app) .boot-so.boot-red{color:#FF8270;}
   body:not(.native-app) .boot-so::after{
@@ -2948,15 +2949,15 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) .boot-so:nth-child(7)::after{content:"\266A\FE0E";--ns-x:.8;--ns-r:-1;animation-duration:1.45s;animation-delay:-.4s;}
   body:not(.native-app) .boot-so:nth-child(8)::after{content:"\2669\FE0E";--ns-x:-1;--ns-r:1;animation-duration:1.85s;animation-delay:-.15s;}
   body:not(.native-app) .boot-name{
-    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:clamp(2rem,3.1vw,2.65rem);
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:clamp(2.35rem,8vw,2.9rem);
     line-height:1;letter-spacing:-.01em;color:#F4F3EF;
   }
   body:not(.native-app) .boot-tag{
-    margin-top:.6rem;font-family:'Literata',Georgia,serif;font-size:.88rem;color:#A8A59E;letter-spacing:.01em;
+    margin-top:.6rem;font-family:'Literata',Georgia,serif;font-size:1rem;color:#A8A59E;letter-spacing:.01em;
   }
   body:not(.native-app) .boot-tag-b{color:#D7D4CD;}
   body:not(.native-app) .boot-line{
-    position:relative;width:210px;height:2px;margin-top:1.8rem;border-radius:999px;
+    position:relative;width:230px;height:2px;margin-top:1.8rem;border-radius:999px;
     background:rgba(244,243,239,.11);overflow:hidden;
   }
   body:not(.native-app) .boot-line span{
@@ -2979,8 +2980,14 @@ body[data-view="review"] nav{display:none;}
     body:not(.native-app) .boot-line span{animation:none!important;transform:translateX(65%);opacity:.75;}
   }
   html.page-fit-lock,html.page-fit-lock body{overflow:hidden!important;overscroll-behavior:none;}
+  /* Mobile browsers (iOS Safari in particular) still let a page bounce or drag
+     under overflow:hidden alone. Pinning the body stops the gesture; the page is
+     locked only when its whole content already fits the screen. */
+  html.page-fit-lock body{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;}
   body:not(.native-app) nav,[data-theme="light"] body:not(.native-app) nav{background:var(--bg);border-bottom:1px solid var(--border);}
   body:not(.native-app) .logo,body:not(.native-app) .logo .logo-name{font-family:'EB Garamond',Georgia,serif;font-weight:500;letter-spacing:-.01em;color:var(--text);}
+  body:not(.native-app) .logo{font-size:1.55rem;gap:11px;}
+  body:not(.native-app) .logo img{width:44px;height:44px;flex:none;}
   body:not(.native-app) .ns-tools{display:none!important;}
 
   /* Bottom tab bar: flat surface, hairline top, ink icon for the active tab. */
@@ -3007,27 +3014,28 @@ body[data-view="review"] nav{display:none;}
     min-height:calc(100dvh - var(--tabbar-h) - var(--sab,0px) - 22px);padding:0;
   }
   body:not(.native-app) #homeView.home-root .home-brand{
-    display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:0;row-gap:0;text-align:left;
-    width:100%;max-width:none;margin:0;padding:calc(44px + var(--sat,0px)) 22px 18px;isolation:auto;
+    display:flex;flex-direction:column;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:0;row-gap:0;text-align:center;
+    width:100%;max-width:none;margin:0;padding:calc(36px + var(--sat,0px)) 22px 26px;isolation:auto;
   }
   body:not(.native-app) #homeView.home-root .home-brand .hb-halo{display:none;}
   body:not(.native-app) #homeView.home-root .home-brand .hb-logo{
-    flex:none;width:28px;height:28px;border-radius:50%;object-fit:cover;background:#fff;
+    flex:none;width:76px;height:76px;border-radius:50%;object-fit:cover;background:#fff;
     border:1px solid var(--border);box-shadow:none;
   }
   body:not(.native-app) #homeView.home-root .home-brand .hb-name{
-    margin:0;font-family:'EB Garamond',Georgia,serif;font-weight:400;
-    font-size:19px;line-height:1;letter-spacing:-.01em;color:var(--text);
+    margin:14px 0 0;font-family:'EB Garamond',Georgia,serif;font-weight:400;
+    font-size:36px;line-height:1;letter-spacing:-.015em;color:var(--text);text-align:center;
   }
   body:not(.native-app) #homeView.home-root .home-brand .hb-kicker{display:none;}
   body:not(.native-app) #homeView.home-root .home-brand .ns-solfa{display:none!important;}
   body:not(.native-app) #homeView.home-root .home-brand .ns-title{
-    display:block;flex:0 0 100%;width:100%;margin:34px 0 0;max-width:none;text-align:left;
-    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:39px;line-height:1;letter-spacing:-.015em;color:var(--text);
+    display:block;flex:0 0 100%;width:100%;margin:12px 0 0;max-width:none;text-align:center;white-space:nowrap;
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:17px;line-height:1.2;letter-spacing:.01em;color:#F1EFE9;
   }
-  body:not(.native-app) #homeView.home-root .home-brand .ns-title-a{display:block;}
-  body:not(.native-app) #homeView.home-root .home-brand .ns-title-b-row{display:block;margin-top:.08em;}
-  body:not(.native-app) #homeView.home-root .home-brand .ns-title-b{display:block;font-size:.68em;font-style:normal;line-height:1.1;color:var(--text2);}
+  [data-theme="light"] body:not(.native-app) #homeView.home-root .home-brand .ns-title{color:var(--text);}
+  body:not(.native-app) #homeView.home-root .home-brand .ns-title-a{display:inline;}
+  body:not(.native-app) #homeView.home-root .home-brand .ns-title-b-row{display:inline;margin:0 0 0 .34em;}
+  body:not(.native-app) #homeView.home-root .home-brand .ns-title-b{display:inline;font-size:1em;font-style:normal;line-height:inherit;color:inherit;}
   body:not(.native-app) #homeView.home-root .home-brand .ns-meta-desk{display:none;}
   body:not(.native-app) #homeView.home-root .home-brand > .hb-meta{display:none!important;}
   body:not(.native-app) #homeView.home-root .home-brand .ns-search{display:none!important;}
@@ -3051,44 +3059,51 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #homeView.category-mode .home-head{
     display:block;width:100%;max-width:none;margin:0;padding:calc(6px + var(--sat,0px)) 22px 10px;text-align:left;
   }
-  body:not(.native-app) #homeView.category-mode .home-head-row{display:flex;align-items:center;gap:6px;}
-  body:not(.native-app) #homeView.category-mode .home-head-row h2{flex:1;min-width:0;}
+  /* Back arrow centres on the title and its subtitle together, or on the title
+     alone when there is no subtitle. */
+  body:not(.native-app) #homeView.category-mode .home-head{
+    display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;
+    column-gap:6px;align-items:center;
+  }
+  body:not(.native-app) #homeView.category-mode .home-head-row{display:contents;}
+  body:not(.native-app) #homeView.category-mode .home-head-row .ns-mob-back{grid-column:1;grid-row:1 / span 2;align-self:center;}
+  body:not(.native-app) #homeView.category-mode .home-head-row h2{grid-column:2;grid-row:1;min-width:0;}
   body:not(.native-app) #homeView.category-mode .home-head h2{
-    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:27px;line-height:1.02;letter-spacing:-.01em;color:var(--text);
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:32px;line-height:1.02;letter-spacing:-.01em;color:var(--text);
   }
   /* Sub songbook page head: only the songbook name and its subheading. */
   body:not(.native-app) #homeView.category-mode .home-head h2::before{display:none;}
   body:not(.native-app) #homeView.category-mode .home-head .home-head-meta{display:none;}
-  body:not(.native-app) #homeView.category-mode .home-head .home-head-desc{font-family:'Literata',Georgia,serif;font-size:12px;color:var(--text3);line-height:1.4;margin-top:3px;margin-left:32px;}
+  body:not(.native-app) #homeView.category-mode .home-head .home-head-desc{grid-column:2;grid-row:2;font-family:'Literata',Georgia,serif;font-size:13.5px;color:var(--text3);line-height:1.4;margin-top:3px;margin-left:0;}
 
   /* Back arrows: only on the group page and songbook lists (phone only). */
   body:not(.native-app) #homeView.category-mode .ns-mob-back,
   body:not(.native-app) #listView .ns-mob-back{
-    display:inline-grid;place-items:center;flex:none;width:34px;height:34px;padding:0;margin:0 0 0 -8px;
+    display:inline-grid;place-items:center;flex:none;width:36px;height:36px;padding:0;margin:0 0 0 -8px;
     border:0;border-radius:50%;background:none;color:var(--text2);cursor:pointer;
   }
-  body:not(.native-app) .ns-mob-back svg{width:18px;height:18px;}
+  body:not(.native-app) .ns-mob-back svg{width:20px;height:20px;}
 
   /* Labu and song rows: number, name, count / author on flat hairlines. */
   body:not(.native-app) #homeView #groupGrid .cat-card,
   body:not(.native-app) #homeView #categoryGrid .cat-card{
-    counter-increment:nsbook;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;align-items:center;
-    min-height:0;padding:12px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;
+    counter-increment:nsbook;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;
+    min-height:0;padding:14px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;
     background:none;box-shadow:none;transform:none;animation:none;
   }
   body:not(.native-app) #homeView .cat-card::before{
     content:counter(nsbook,decimal-leading-zero);display:block;position:static;inset:auto;width:auto;height:auto;
     background:none;opacity:1;pointer-events:none;
-    font-family:'EB Garamond',Georgia,serif;font-size:17px;line-height:1;color:var(--text3);
+    font-family:'EB Garamond',Georgia,serif;font-size:20px;line-height:1;color:var(--text3);
   }
   body:not(.native-app) #homeView .cat-card::after{display:none;}
   body:not(.native-app) #homeView .cat-card .cat-icon{display:none;}
   body:not(.native-app) #homeView .cat-card .cat-text{min-width:0;}
-  body:not(.native-app) #homeView .cat-card .cat-name{font-family:'Literata',Georgia,serif;font-size:15px;font-weight:400;line-height:1.32;letter-spacing:0;color:var(--text);margin:0;}
+  body:not(.native-app) #homeView .cat-card .cat-name{font-family:'Literata',Georgia,serif;font-size:17.5px;font-weight:400;line-height:1.32;letter-spacing:0;color:var(--text);margin:0;}
   body:not(.native-app) #homeView .cat-card .cat-desc{display:none;}
   body:not(.native-app) #homeView .cat-card .cat-count{
     margin:0;padding:0;display:block;background:none;border:0;box-shadow:none;gap:0;
-    font-family:'Literata',Georgia,serif;font-size:11.5px;font-weight:400;color:var(--text3);white-space:nowrap;letter-spacing:.01em;
+    font-family:'Literata',Georgia,serif;font-size:13px;font-weight:400;color:var(--text3);white-space:nowrap;letter-spacing:.01em;
   }
   body:not(.native-app) #homeView .cat-card .cat-count svg{display:none;}
   body:not(.native-app) #homeView .cat-card:hover,
@@ -3103,9 +3118,9 @@ body[data-view="review"] nav{display:none;}
     position:sticky;top:0;z-index:20;max-width:none;margin:0;padding:calc(10px + var(--sat,0px)) 22px 10px;background:var(--bg);border:0;
   }
   body:not(.native-app) #listView .song-list-header h2{
-    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:27px;line-height:1.02;letter-spacing:-.01em;color:var(--text);margin:0;
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:32px;line-height:1.02;letter-spacing:-.01em;color:var(--text);margin:0;
   }
-  body:not(.native-app) #listView .song-list-header p{font-family:'Literata',Georgia,serif;font-size:12px;color:var(--text3);margin-top:4px;line-height:1.35;}
+  body:not(.native-app) #listView .song-list-header p{font-family:'Literata',Georgia,serif;font-size:13.5px;color:var(--text3);margin-top:4px;line-height:1.35;}
   body:not(.native-app) #listView .list-head-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:6px;}
   body:not(.native-app) #listView .list-head-title{display:block;flex:1;min-width:0;}
   body:not(.native-app) #listView .list-head-row .list-action-btn{margin-left:auto;}
@@ -3115,36 +3130,36 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #listView .list-head-row:has(.list-head-title) + .list-head-desc{display:none;}
   body:not(.native-app) #listView .list-action-btn{
     flex:none;border:0;border-radius:0!important;background:none;box-shadow:none;padding:8px 0 8px 10px;color:var(--text3);
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;
     letter-spacing:.13em;text-transform:uppercase;gap:4px;white-space:nowrap;
   }
-  body:not(.native-app) #listView .list-action-btn svg{width:13px;height:13px;}
+  body:not(.native-app) #listView .list-action-btn svg{width:14px;height:14px;}
   body:not(.native-app) #listView .list-action-btn:hover{color:var(--text);}
   body:not(.native-app) #listView #songGrid{
     display:block;max-width:none;margin:0;padding:0 22px;gap:0;border-top:1px solid var(--border);
   }
   body:not(.native-app) #listView #songGrid .song-item{
-    display:grid;grid-template-columns:30px minmax(0,1fr);align-items:start;gap:8px;
-    padding:10.5px 0;min-height:0;border:0;border-bottom:1px solid var(--border);border-radius:0!important;
+    display:grid;grid-template-columns:34px minmax(0,1fr);align-items:start;gap:10px;
+    padding:12.5px 0;min-height:0;border:0;border-bottom:1px solid var(--border);border-radius:0!important;
     background:none;box-shadow:none;transform:none;animation:none;
   }
   body:not(.native-app) #listView #songGrid .song-item:hover{background:none;border-color:var(--border);transform:none;box-shadow:none;}
   body:not(.native-app) #listView #songGrid .song-item .song-num{
     min-width:0;width:auto;display:block;justify-content:flex-start;margin-top:2px;
-    font-family:'EB Garamond',Georgia,serif;font-size:16px;line-height:1;font-weight:400;letter-spacing:0;color:var(--text3);
+    font-family:'EB Garamond',Georgia,serif;font-size:18px;line-height:1;font-weight:400;letter-spacing:0;color:var(--text3);
   }
-  body:not(.native-app) #listView #songGrid .song-item .song-num svg{width:16px;height:16px;}
+  body:not(.native-app) #listView #songGrid .song-item .song-num svg{width:18px;height:18px;}
   body:not(.native-app) #listView #songGrid .song-item .song-info{min-width:0;}
   body:not(.native-app) #listView #songGrid .song-item .song-title{
-    display:block;font-family:'Literata',Georgia,serif;font-size:15px;font-weight:400;line-height:1.32;color:var(--text);
+    display:block;font-family:'Literata',Georgia,serif;font-size:17.5px;font-weight:400;line-height:1.32;color:var(--text);
     white-space:normal;overflow:visible;
   }
   body:not(.native-app) #listView #songGrid .song-item .song-meta{
-    display:block;font-family:'Literata',Georgia,serif;font-size:11.5px;color:var(--text3);margin-top:2px;line-height:1.3;
+    display:block;font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text3);margin-top:3px;line-height:1.3;
     white-space:normal;overflow:visible;
   }
   body:not(.native-app) #listView #songGrid .song-item .song-author{display:none;}
-  body:not(.native-app) #listView .no-results{padding:2.5rem 1rem;font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text3);}
+  body:not(.native-app) #listView .no-results{padding:2.5rem 1rem;font-family:'Literata',Georgia,serif;font-size:14.5px;color:var(--text3);}
 
   /* Reader: left-aligned EB Garamond heading, Literata verses, flat footer. */
   body:not(.native-app) #detailView{background:var(--bg);}
@@ -3164,19 +3179,19 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #detailView .song-header-center{min-width:0;padding:0 24px;text-align:center;}
   body:not(.native-app) #detailView .song-header-center .song-number{
     display:block;margin:0 0 4px;padding:6px 14px 0;border-radius:0;background:none;color:var(--text3);text-align:center;
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10.5px;font-weight:700;
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;
     letter-spacing:.16em;text-transform:uppercase;line-height:1.2;
   }
   body:not(.native-app) #detailView .song-header-center h1{
-    margin:0;font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:25px;line-height:1.05;letter-spacing:-.01em;color:var(--text);
+    margin:0;font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:29px;line-height:1.05;letter-spacing:-.01em;color:var(--text);
   }
   body:not(.native-app) #detailView .song-header-center .song-detail-meta{
-    display:flex;flex-wrap:wrap;justify-content:center;gap:3px 10px;margin-top:2px;
-    font-family:'Literata',Georgia,serif;font-size:11.5px;color:var(--text3);
+    display:flex;flex-wrap:wrap;justify-content:center;gap:3px 10px;margin-top:3px;
+    font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text3);
   }
   body:not(.native-app) #detailView .song-header-center .song-detail-meta span{display:inline-flex;align-items:center;gap:3px;}
-  body:not(.native-app) #detailView .song-header-center .song-detail-meta .key-play{padding:0;border:0;border-radius:0;background:none;font-size:11.5px;color:var(--text3);gap:3px;}
-  body:not(.native-app) #detailView .song-header-center .song-detail-meta .key-play svg{width:11px;height:11px;}
+  body:not(.native-app) #detailView .song-header-center .song-detail-meta .key-play{padding:0;border:0;border-radius:0;background:none;font-size:13px;color:var(--text3);gap:3px;}
+  body:not(.native-app) #detailView .song-header-center .song-detail-meta .key-play svg{width:12px;height:12px;}
   body:not(.native-app) #detailView .song-body{padding:14px 22px 20px;}
   body:not(.native-app) #detailView .verse{padding:0;margin-bottom:17px;border-radius:0;}
   body:not(.native-app) #detailView .verse-type,
@@ -3186,11 +3201,11 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #detailView .verse-type.p,
   body:not(.native-app) #detailView .verse-type.pc{
     display:block;margin:0 0 5px;padding:0;border-radius:0!important;background:none!important;color:var(--text3);
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11px;font-weight:700;
     letter-spacing:.15em;text-transform:uppercase;line-height:1.2;
   }
   body:not(.native-app) #detailView .verse p{
-    font-family:var(--reader-family,inherit);font-size:var(--reader-font,17px);line-height:1.62;color:var(--text);
+    font-family:var(--reader-family,inherit);font-size:calc(var(--reader-font,17px) * 1.12);line-height:1.62;color:var(--text);
   }
   body:not(.native-app) #detailView .verse.c p{font-weight:400;font-style:italic;padding-left:0;}
   body:not(.native-app) #detailView .solfa-sheet{padding:0;border-radius:0;box-shadow:none;border-color:var(--border);}
@@ -3211,23 +3226,23 @@ body[data-view="review"] nav{display:none;}
     top:3px;bottom:3px;left:3px;width:calc((100% - 6px) / var(--view-n,3));border-radius:999px;background:var(--band);
   }
   body:not(.native-app) #detailView .solfa-switch button{
-    padding:9px 15px;border-radius:999px;font-family:'Literata',Georgia,serif;font-size:12px;font-weight:400;line-height:1;color:var(--text2);
+    padding:9px 17px;border-radius:999px;font-family:'Literata',Georgia,serif;font-size:13.5px;font-weight:400;line-height:1;color:var(--text2);
   }
   body:not(.native-app) #detailView .solfa-switch button.active{background:none;border:0;box-shadow:none;color:var(--band-ink);}
 
   /* Reader action button + menu: small flat circle above the footer. */
   body:not(.native-app) #waFab{
     right:16px;bottom:calc(var(--sab,0px) + var(--footer-h,68px) + 14px);
-    width:34px;height:34px;border:1px solid var(--border);border-radius:50%;
+    width:38px;height:38px;border:1px solid var(--border);border-radius:50%;
     background:var(--surface);color:var(--text2);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
   }
-  body:not(.native-app) #waFab .fab-ic{width:16px;height:16px;}
+  body:not(.native-app) #waFab .fab-ic{width:18px;height:18px;}
   body:not(.native-app) #waFab.active{background:var(--surface-2);color:var(--text);}
   body:not(.native-app) #waFab:hover{transform:none;box-shadow:none;}
   body:not(.native-app) .fab-menu{right:16px;bottom:calc(var(--sab,0px) + var(--footer-h,68px) + 56px);gap:6px;}
   body:not(.native-app) .fab-item{
-    padding:5px 12px 5px 6px;border:1px solid var(--rule-strong);border-radius:999px;background:var(--surface-3);
-    font-family:'Literata',Georgia,serif;font-size:12px;font-weight:400;color:var(--text);box-shadow:none;
+    padding:6px 14px 6px 7px;border:1px solid var(--rule-strong);border-radius:999px;background:var(--surface-3);
+    font-family:'Literata',Georgia,serif;font-size:13.5px;font-weight:400;color:var(--text);box-shadow:none;
   }
   [data-theme="light"] body:not(.native-app) .fab-item{background:#FFFFFF;border-color:var(--rule-strong);}
   body:not(.native-app) .fab-item .fi-ic{width:22px;height:22px;background:none;color:var(--text2);border:0;}
@@ -3238,85 +3253,85 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #searchModal .search-modal{background:var(--bg);}
   body:not(.native-app) #searchModal .search-modal-head{padding:calc(10px + var(--sat,0px)) 18px 10px;gap:10px;border-bottom:0;}
   body:not(.native-app) #searchModal .search-modal-field{
-    height:42px;padding:0 13px;gap:8px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
+    height:46px;padding:0 14px;gap:8px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
   }
-  body:not(.native-app) #searchModal .search-modal-field > svg{width:16px;height:16px;color:var(--text3);}
-  body:not(.native-app) #searchModal .search-modal-field input{font-family:'Literata',Georgia,serif;font-size:15px;color:var(--text);}
-  body:not(.native-app) #searchModal .search-modal-cancel{font-family:'Literata',Georgia,serif;font-size:13px;font-weight:400;color:var(--text2);}
+  body:not(.native-app) #searchModal .search-modal-field > svg{width:18px;height:18px;color:var(--text3);}
+  body:not(.native-app) #searchModal .search-modal-field input{font-family:'Literata',Georgia,serif;font-size:17px;color:var(--text);}
+  body:not(.native-app) #searchModal .search-modal-cancel{font-family:'Literata',Georgia,serif;font-size:14.5px;font-weight:400;color:var(--text2);}
   body:not(.native-app) #searchModal .search-modal-toolbar{padding:7px 22px 10px;gap:10px;border-bottom:1px solid var(--border);}
   body:not(.native-app) #searchModal .search-book-btn,
   body:not(.native-app) #searchModal .search-sort-btn{
     height:auto;max-width:43vw;padding:6px 10px;gap:4px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text2);
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text2);
   }
   body:not(.native-app) #searchModal .search-book-btn > svg,
   body:not(.native-app) #searchModal .search-sort-btn > svg{display:none;}
-  body:not(.native-app) #searchModal .search-result-count{margin-left:auto;font-family:'Literata',Georgia,serif;font-size:11.5px;color:var(--text3);}
+  body:not(.native-app) #searchModal .search-result-count{margin-left:auto;font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text3);}
   body:not(.native-app) #searchModal .search-modal-results{padding:0;background:var(--bg);}
   body:not(.native-app) #searchModal .search-modal-results .song-grid{display:block;padding:0 22px 30px;margin:0;gap:0;border-top:1px solid var(--border);}
   body:not(.native-app) #searchModal .search-modal-results .song-item.search-item{
-    display:block;padding:10.5px 0;border:0;border-bottom:1px solid var(--border);border-radius:0!important;
+    display:block;padding:12.5px 0;border:0;border-bottom:1px solid var(--border);border-radius:0!important;
     background:none!important;box-shadow:none;transform:none;animation:none;
   }
   body:not(.native-app) #searchModal .search-modal-results .song-item.search-item:hover{background:none!important;border-color:var(--border);}
-  body:not(.native-app) #searchModal .si-top{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:start;}
-  body:not(.native-app) #searchModal .si-num{font-family:'EB Garamond',Georgia,serif;font-size:16px;line-height:1;font-weight:400;color:var(--text3);margin-top:2px;}
+  body:not(.native-app) #searchModal .si-top{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;}
+  body:not(.native-app) #searchModal .si-num{font-family:'EB Garamond',Georgia,serif;font-size:18px;line-height:1;font-weight:400;color:var(--text3);margin-top:2px;}
   body:not(.native-app) #searchModal .si-title{
-    display:block;font-family:'Literata',Georgia,serif;font-size:15px;font-weight:400;line-height:1.32;color:var(--text);
+    display:block;font-family:'Literata',Georgia,serif;font-size:17.5px;font-weight:400;line-height:1.32;color:var(--text);
     white-space:normal;overflow:visible;
   }
-  body:not(.native-app) #searchModal .si-meta{margin:2px 0 0 38px;font-family:'Literata',Georgia,serif;font-size:11.5px;color:var(--text3);line-height:1.3;white-space:normal;}
-  body:not(.native-app) #searchModal .si-snippet{margin:4px 0 0 38px;font-family:'Literata',Georgia,serif;font-size:12px;color:var(--text2);line-height:1.45;}
+  body:not(.native-app) #searchModal .si-meta{margin:3px 0 0 44px;font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text3);line-height:1.3;white-space:normal;}
+  body:not(.native-app) #searchModal .si-snippet{margin:4px 0 0 44px;font-family:'Literata',Georgia,serif;font-size:13.5px;color:var(--text2);line-height:1.45;}
   body:not(.native-app) #searchModal .si-snippet::after{display:none;}
   body:not(.native-app) #searchModal .si-badges{display:none;}
   body:not(.native-app) #searchModal .si-match{
-    margin:3px 0 0 38px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;
+    margin:3px 0 0 44px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11px;font-weight:700;
     letter-spacing:.14em;text-transform:uppercase;color:var(--text3);
   }
   body:not(.native-app) #searchModal .search-modal-results .si-rec-head{padding:12px 22px 0;}
-  body:not(.native-app) #searchModal .search-modal-results .si-rec-head h2{font-family:'EB Garamond',Georgia,serif;font-size:22px;font-weight:400;color:var(--text);}
+  body:not(.native-app) #searchModal .search-modal-results .si-rec-head h2{font-family:'EB Garamond',Georgia,serif;font-size:25px;font-weight:400;color:var(--text);}
   body:not(.native-app) #searchModal .si-recent{padding:12px 22px;}
   body:not(.native-app) #searchModal .si-rec{
-    padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text2);
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+    padding:7px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text2);
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
   }
-  body:not(.native-app) #searchModal .si-clear-hist{font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--text3);}
+  body:not(.native-app) #searchModal .si-clear-hist{font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--text3);}
   body:not(.native-app) #searchModal .search-menu{border-radius:14px;background:var(--surface);border-color:var(--border);}
   body:not(.native-app) #searchModal .search-menu-item{border-radius:999px;}
-  body:not(.native-app) #searchModal .si-more{font-family:'Literata',Georgia,serif;font-size:12px;color:var(--text3);}
+  body:not(.native-app) #searchModal .si-more{font-family:'Literata',Georgia,serif;font-size:13.5px;color:var(--text3);}
 
   /* Settings: Quiet Index ruled groups and rows, no icon badges. */
   body:not(.native-app) #settingsView .settings-page{padding:calc(14px + var(--sat,0px)) 22px 40px;max-width:none;margin:0;}
   body:not(.native-app) #settingsView .settings-page::before{
     content:'Settings';display:block;margin:0 0 4px;
-    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:30px;line-height:1.04;letter-spacing:-.01em;color:var(--text);
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:34px;line-height:1.04;letter-spacing:-.01em;color:var(--text);
   }
   body:not(.native-app) #settingsView .settings-group{margin-top:14px;}
   body:not(.native-app) #settingsView .settings-label{
-    padding:0;margin:14px 0 5px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;
-    font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text3);
+    padding:0;margin:16px 0 6px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;
+    font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text3);
   }
   body:not(.native-app) #settingsView .glass-card{background:none;border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;padding:0;}
   body:not(.native-app) #settingsView .settings-panel{padding:0;gap:0;}
-  body:not(.native-app) #settingsView .settings-control{padding:10px 0;border-bottom:1px solid var(--border);gap:8px;}
-  body:not(.native-app) #settingsView .sc-head{gap:0;font-family:'Literata',Georgia,serif;font-size:14px;font-weight:400;color:var(--text);}
+  body:not(.native-app) #settingsView .settings-control{padding:12px 0;border-bottom:1px solid var(--border);gap:8px;}
+  body:not(.native-app) #settingsView .sc-head{gap:0;font-family:'Literata',Georgia,serif;font-size:16px;font-weight:400;color:var(--text);}
   body:not(.native-app) #settingsView .sc-ic,
   body:not(.native-app) #settingsView .sr-ic{display:none;}
-  body:not(.native-app) #settingsView .sc-head > .accent-name{margin-left:auto;font-size:12px;font-weight:400;color:var(--text3);}
+  body:not(.native-app) #settingsView .sc-head > .accent-name{margin-left:auto;font-size:13.5px;font-weight:400;color:var(--text3);}
   body:not(.native-app) #settingsView .seg{padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--surface);box-shadow:none;}
   body:not(.native-app) #settingsView .seg-pill{top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / var(--seg-n,3));border-radius:999px;}
-  body:not(.native-app) #settingsView .seg-btn{font-family:'Literata',Georgia,serif;font-size:11.5px;font-weight:400;padding:7px 4px;color:var(--text3);}
+  body:not(.native-app) #settingsView .seg-btn{font-family:'Literata',Georgia,serif;font-size:13px;font-weight:400;padding:8px 4px;color:var(--text3);}
   body:not(.native-app) #settingsView .seg-btn svg{display:none;}
   body:not(.native-app) #settingsView .seg-btn.active{color:var(--band-ink);}
   body:not(.native-app) #settingsView .font-dd-btn{
-    padding:8px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);box-shadow:none;
-    font-family:'Literata',Georgia,serif;font-size:12.5px;font-weight:400;color:var(--text);
+    padding:9px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);box-shadow:none;
+    font-family:'Literata',Georgia,serif;font-size:14.5px;font-weight:400;color:var(--text);
   }
   body:not(.native-app) #settingsView .accent-row{gap:9px;padding:8px 0 2px;}
-  body:not(.native-app) #settingsView .accent-swatch{width:20px;height:20px;}
+  body:not(.native-app) #settingsView .accent-swatch{width:22px;height:22px;}
   body:not(.native-app) #settingsView .reader-size-preview{
     border:0;border-radius:0!important;background:none;padding:6px 0 4px;
-    font-family:'EB Garamond',Georgia,serif;font-style:italic;font-size:15px;color:var(--text2);
+    font-family:'EB Garamond',Georgia,serif;font-style:italic;font-size:17px;color:var(--text2);
   }
   body:not(.native-app) #settingsView .sb-switch{width:32px;height:19px;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);}
   body:not(.native-app) #settingsView .sb-switch span{left:2px;top:2px;width:13px;height:13px;border-radius:999px;background:var(--text3);}
@@ -3324,21 +3339,35 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #settingsView .sb-switch[aria-checked="true"] span{transform:translateX(13px);background:var(--band-ink);}
   body:not(.native-app) #settingsView .settings-list{padding:0;gap:0;}
   body:not(.native-app) #settingsView .settings-row{
-    padding:10px 0;min-height:0;border:0;border-bottom:1px solid var(--border);border-radius:0;gap:10px;
-    font-family:'Literata',Georgia,serif;font-size:14px;font-weight:400;color:var(--text);background:none;
+    padding:12px 0;min-height:0;border:0;border-bottom:1px solid var(--border);border-radius:0;gap:10px;
+    font-family:'Literata',Georgia,serif;font-size:16px;font-weight:400;color:var(--text);background:none;
   }
   body:not(.native-app) #settingsView .settings-row:hover{background:none;border-color:var(--border);}
-  body:not(.native-app) #settingsView .sr-chev{width:13px;height:13px;color:var(--text3);}
-  body:not(.native-app) #settingsView .sb-pref-meta{font-size:11px;color:var(--text3);margin-top:1px;}
+  body:not(.native-app) #settingsView .sr-chev{width:15px;height:15px;color:var(--text3);}
+  body:not(.native-app) #settingsView .sb-pref-meta{font-size:12.5px;color:var(--text3);margin-top:2px;}
   body:not(.native-app) #settingsView .settings-playlist-create{padding:8px 0;gap:6px;}
   body:not(.native-app) #settingsView .settings-playlist-create input{
-    height:34px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
-    font-family:'Literata',Georgia,serif;font-size:13px;color:var(--text);
+    height:38px;padding:0 13px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
+    font-family:'Literata',Georgia,serif;font-size:15px;color:var(--text);
   }
   body:not(.native-app) #settingsView .settings-create-btn{
-    height:34px;padding:0 12px;border:1px solid var(--band);border-radius:999px;background:var(--band);color:var(--band-ink);
-    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+    height:38px;padding:0 13px;border:1px solid var(--band);border-radius:999px;background:var(--band);color:var(--band-ink);
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
   }
-  body:not(.native-app) #settingsView .settings-note{font-size:11px;color:var(--text3);padding:8px 0 0;}
-  body:not(.native-app) #settingsView .settings-version{padding:14px 0 0;text-align:left;font-size:11px;color:var(--text3);}
+  body:not(.native-app) #settingsView .settings-note{font-size:12.5px;color:var(--text3);padding:8px 0 0;}
+  body:not(.native-app) #settingsView .settings-version{padding:14px 0 0;text-align:left;font-size:12.5px;color:var(--text3);}
+}
+
+/* Short phone screens: keep the home brand and the songbook rows compact so the
+   whole page sits above the tab bar and never needs to scroll. */
+@media (max-width:768px) and (max-height:700px){
+  body:not(.native-app) #homeView.home-root .home-brand{padding:calc(16px + var(--sat,0px)) 22px 12px;}
+  body:not(.native-app) #homeView.home-root .home-brand .hb-logo{width:56px;height:56px;}
+  body:not(.native-app) #homeView.home-root .home-brand .hb-name{margin-top:8px;font-size:30px;}
+  body:not(.native-app) #homeView.home-root .home-brand .ns-title{margin-top:6px;font-size:16px;}
+  body:not(.native-app) #homeView #groupGrid .cat-card,
+  body:not(.native-app) #homeView #categoryGrid .cat-card{padding:9px 0;}
+  body:not(.native-app) #homeView .cat-card .cat-name{font-size:16.5px;}
+  body:not(.native-app) #homeView.category-mode .home-head{padding:calc(2px + var(--sat,0px)) 22px 6px;}
+  body:not(.native-app) #homeView.category-mode .home-head h2{font-size:28px;}
 }
