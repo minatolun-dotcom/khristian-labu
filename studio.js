@@ -20,7 +20,6 @@
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
-    grip: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
@@ -43,6 +42,7 @@
   let resizeTimer = null;
   let drag = null;
   let suppressClickUntil = 0;
+  let clipboardSlide = null;
   const el = {};
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -242,7 +242,7 @@
       +         '</div>'
       +       '</section>'
       +       '<section class="st-slides-wrap" aria-label="All slides">'
-      +         '<div class="st-sec-head"><h2>Slides</h2><span class="st-sec-hint" id="stSecHint">Click a slide to preview it. Drag a slide to move it in this song.</span></div>'
+      +         '<div class="st-sec-head"><h2>Slides</h2></div>'
       +         '<div id="stSlideSections"></div>'
       +       '</section>'
       +     '</main>'
@@ -293,7 +293,6 @@
     el.results = document.getElementById('stResults');
     el.main = document.getElementById('stMain');
     el.curCard = document.querySelector('.st-preview-cur');
-    el.secHint = document.getElementById('stSecHint');
     el.curFrame = document.getElementById('stCurFrame');
     el.nextFrame = document.getElementById('stNextFrame');
     el.curTag = document.getElementById('stCurTag');
@@ -358,11 +357,11 @@
       if (settingsOpen) { e.preventDefault(); closeSettings(); return; }
     });
     root.addEventListener('keydown', function (e) {
-      const handle = e.target && e.target.closest ? e.target.closest('[data-st-drag-handle]') : null;
-      if (handle && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      const focusedSlide = e.target && e.target.closest ? e.target.closest('.st-thumb-main') : null;
+      if (focusedSlide && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
-        const songUid = handle.dataset.song;
-        const idx = Number(handle.dataset.idx);
+        const songUid = focusedSlide.dataset.song;
+        const idx = Number(focusedSlide.dataset.idx);
         const to = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? idx - 1 : idx + 1;
         moveSlideTo(songUid, idx, to);
         focusDragHandle(songUid, to);
@@ -380,6 +379,10 @@
     window.addEventListener('pointermove', onThumbPointerMove);
     window.addEventListener('pointerup', onThumbPointerUp);
     window.addEventListener('pointercancel', onThumbPointerCancel);
+    window.addEventListener('touchmove', onThumbTouchMove, { passive: false });
+    root.addEventListener('contextmenu', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.st-thumb') && drag) e.preventDefault();
+    });
 
     el.eventName.addEventListener('input', function () {
       event.name = el.eventName.value;
@@ -618,8 +621,7 @@
         + '<button type="button" class="st-thumb-main" data-st-slide data-song="' + esc(song.uid) + '" data-idx="' + idx + '" data-flat="' + flat + '" title="' + (isOurLive() ? 'Click to show this slide live' : 'Click to preview this slide') + '">'
         + '<span class="st-thumb-frame" data-song="' + esc(song.uid) + '" data-idx="' + idx + '">' + Core.slideHTML(slide) + '</span>'
         + '</button>'
-        + '<div class="st-thumb-meta"><span class="st-thumb-num">' + (idx + 1) + '</span><span class="st-thumb-label">' + esc(tagFor(slide)) + '</span>'
-        + '<button type="button" class="st-drag-handle" data-st-drag-handle data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Reorder slide ' + (idx + 1) + '. Drag it or use the arrow keys." title="Drag to reorder">' + IC.grip + '</button></div>'
+        + '<div class="st-thumb-meta"><span class="st-thumb-num">' + (idx + 1) + '</span><span class="st-thumb-label">' + esc(tagFor(slide)) + '</span></div>'
         + '<div class="st-thumb-acts">'
         + '<button type="button" class="st-ico-btn" data-st-act="slide-edit" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Edit slide" title="Edit slide">' + IC.pen + '</button>'
         + '<button type="button" class="st-ico-btn danger" data-st-act="slide-remove" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Remove slide" title="Remove slide">' + IC.trash + '</button>'
@@ -726,9 +728,6 @@
       renderFrame(el.curFrame, pair.cur, event.songs.length ? 'Select a slide to preview' : 'Add a song to start');
       renderFrame(el.nextFrame, pair.next, '');
     }
-    if (el.secHint) el.secHint.textContent = pair.live
-      ? 'Click a slide to show it live. Keys: ← → slides, A auto, B blank, Esc end.'
-      : 'Click a slide to preview it. Drag a slide to move it in this song.';
     updateLiveBar();
   }
 
@@ -961,8 +960,8 @@
   function focusDragHandle(songUid, idx) {
     setTimeout(function () {
       if (!el.slideSections) return;
-      const btn = el.slideSections.querySelector('[data-st-drag-handle][data-song="' + songUid + '"][data-idx="' + idx + '"]');
-      if (btn) { try { btn.focus(); } catch (e) {} }
+      const btn = el.slideSections.querySelector('.st-thumb[data-song="' + songUid + '"][data-idx="' + idx + '"] .st-thumb-main');
+      if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
     }, 20);
   }
 
@@ -972,16 +971,14 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const t = e.target;
     if (!t || !t.closest || !el.slideSections || !el.slideSections.contains(t)) return;
-    if (t.closest('.st-ico-btn')) return;
-    const handle = t.closest('[data-st-drag-handle]');
+    if (t.closest('.st-ico-btn') || t.closest('.st-thumb-acts')) return;
     const thumb = t.closest('.st-thumb');
     if (!thumb) return;
-    // On touch and pen only the drag handle starts a drag, so the list still scrolls.
-    if (!handle && e.pointerType !== 'mouse') return;
     const songUid = thumb.dataset.song;
     const fromIdx = Number(thumb.dataset.idx);
     if (!songUid || !isFinite(fromIdx)) return;
     const rect = thumb.getBoundingClientRect();
+    const touch = e.pointerType !== 'mouse';
     drag = {
       pointerId: e.pointerId,
       songUid: songUid,
@@ -989,16 +986,27 @@
       thumb: thumb,
       startX: e.clientX,
       startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
       offsetX: e.clientX - rect.left,
       offsetY: e.clientY - rect.top,
       width: rect.width,
       height: rect.height,
       active: false,
+      touch: touch,
+      holdTimer: null,
       ghost: null,
       marker: null,
       grid: null,
     };
-    if (handle) e.preventDefault();
+    // On touch and pen, press and hold the slide to drag it. A quick swipe scrolls the list.
+    if (touch) {
+      drag.holdTimer = setTimeout(function () {
+        if (!drag || drag.active || !drag.touch) return;
+        drag.holdTimer = null;
+        beginThumbDrag({ clientX: drag.lastX, clientY: drag.lastY });
+      }, 320);
+    }
   }
 
   function clearDropIndicator() {
@@ -1021,9 +1029,8 @@
     ghost.classList.remove('is-dragging', 'selected', 'live');
     ghost.classList.add('st-drag-ghost');
     ghost.removeAttribute('data-st-slide');
-    ghost.querySelectorAll('[data-st-act], [data-st-drag-handle], [data-st-slide]').forEach(function (b) {
+    ghost.querySelectorAll('[data-st-act], [data-st-slide]').forEach(function (b) {
       b.removeAttribute('data-st-act');
-      b.removeAttribute('data-st-drag-handle');
       b.removeAttribute('data-st-slide');
       b.setAttribute('tabindex', '-1');
     });
@@ -1072,25 +1079,54 @@
     else if (y > r.bottom - 44) el.slideSections.scrollTop += 12;
   }
 
+  function moveThumbDrag(x, y) {
+    const d = drag;
+    if (!d || !d.active || !d.ghost) return;
+    d.ghost.style.left = (x - d.offsetX) + 'px';
+    d.ghost.style.top = (y - d.offsetY) + 'px';
+    autoScrollThumbs(y);
+    updateDropTarget(x, y);
+  }
+
   function onThumbPointerMove(e) {
     if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
     if (!drag.active) {
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
-      if (Math.sqrt(dx * dx + dy * dy) < 6) return;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (drag.touch) {
+        // Moved before the hold finished: this is a scroll, not a drag.
+        if (dist > 8) {
+          clearTimeout(drag.holdTimer);
+          drag = null;
+        }
+        return;
+      }
+      if (dist < 6) return;
       beginThumbDrag(e);
     }
     if (!drag.active) return;
     if (e.cancelable) e.preventDefault();
-    drag.ghost.style.left = (e.clientX - drag.offsetX) + 'px';
-    drag.ghost.style.top = (e.clientY - drag.offsetY) + 'px';
-    autoScrollThumbs(e.clientY);
-    updateDropTarget(e.clientX, e.clientY);
+    moveThumbDrag(e.clientX, e.clientY);
+  }
+
+  function onThumbTouchMove(e) {
+    const d = drag;
+    if (!d || !d.active) return;
+    if (e.cancelable) e.preventDefault();
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    d.lastX = t.clientX;
+    d.lastY = t.clientY;
+    moveThumbDrag(t.clientX, t.clientY);
   }
 
   function endThumbDrag(commit) {
     const d = drag;
     if (!d) return;
+    if (d.holdTimer) clearTimeout(d.holdTimer);
     drag = null;
     document.body.classList.remove('st-dragging');
     if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
@@ -1109,6 +1145,63 @@
   function onThumbPointerCancel(e) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     endThumbDrag(false);
+  }
+
+  // ─── Copy / paste a slide (works across songs in the event) ───
+  function copySelectedSlide() {
+    if (!selected) ensureSelection();
+    if (!selected) return false;
+    const song = findSong(selected.songUid);
+    const slide = song && song.slides[selected.idx];
+    if (!slide) return false;
+    clipboardSlide = normalizeSlide(clone(slide));
+    showToast('Slide copied');
+    return true;
+  }
+
+  function pasteSlide() {
+    if (!clipboardSlide) return;
+    let song = activeSongUid ? findSong(activeSongUid) : null;
+    if (!song && selected) song = findSong(selected.songUid);
+    if (!song) { showToast('Add a song first.'); return; }
+    const slide = normalizeSlide(clone(clipboardSlide));
+    slide.uid = uid();
+    let at = song.slides.length;
+    if (selected && selected.songUid === song.uid) at = Math.min(song.slides.length, selected.idx + 1);
+    song.slides.splice(at, 0, slide);
+    activeSongUid = song.uid;
+    selected = { songUid: song.uid, idx: at };
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+    showToast('Slide pasted');
+    setTimeout(function () {
+      if (!el.slideSections) return;
+      const main = el.slideSections.querySelector('.st-thumb.selected .st-thumb-main');
+      if (!main) return;
+      try { main.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+      try { main.focus({ preventScroll: true }); } catch (e) {}
+    }, 30);
+  }
+
+  function onStudioClipKey(e) {
+    if (document.body.dataset.view !== 'studio' || !built || drag) return;
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const key = String(e.key || '').toLowerCase();
+    if (key !== 'c' && key !== 'v') return;
+    if (editor || settingsOpen) return;
+    const t = e.target;
+    const tag = t && t.tagName;
+    const inputLike = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable);
+    if (inputLike) return;
+    if (key === 'c') {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && String(sel).length) return;
+      if (copySelectedSlide()) e.preventDefault();
+    } else if (clipboardSlide) {
+      e.preventDefault();
+      pasteSlide();
+    }
   }
 
   function removeSlide(songUid, idx) {
@@ -1384,6 +1477,7 @@
     }
   }
   document.addEventListener('keydown', onStudioKey);
+  document.addEventListener('keydown', onStudioClipKey);
 
   window.LabuStudio = {
     open: function (pushFlag) { open(pushFlag); },

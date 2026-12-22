@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://labu.lengkhawm.online/">
 <meta property="og:image" content="https://labu.lengkhawm.online/icon-512.png">
 <meta name="twitter:card" content="summary">
-<link rel="icon" type="image/png" href="logo.png">
+<link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon-192.png"> <!-- iOS ignores manifest icons; needs a real link for Add-to-Home-Screen -->
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" as="image" href="icon-512.png" fetchpriority="high"> <!-- startup mark: must be ready for the native splash handoff -->
@@ -27,6 +27,14 @@
   <div class="boot-inner">
     <img class="boot-logo" src="icon-512.png" alt="">
   </div>
+  <div class="boot-desk">
+    <img class="boot-mark" src="icon-512.png" alt="">
+    <div class="boot-solfa" aria-hidden="true"><span class="boot-so boot-red">d</span><span class="boot-so">r</span><span class="boot-so boot-red">m</span><span class="boot-so">f</span><span class="boot-so boot-red">s</span><span class="boot-so">l</span><span class="boot-so">t</span><span class="boot-so boot-red">d</span></div>
+    <div class="boot-name">Khristian Labu</div>
+    <div class="boot-tag"><span>Toupa Phat In</span> <span class="boot-tag-b">laa sa ni</span></div>
+    <div class="boot-line" aria-hidden="true"><span></span></div>
+    <div class="boot-status" id="bootStatus">mandek aw</div>
+  </div>
 </div>
 <nav>
   <div class="nav-inner">
@@ -41,7 +49,17 @@
       <div class="search-box" id="searchBox">
         <button type="button" class="search-open-btn" id="searchOpenBtn" data-action="openSearchModal" aria-label="Search songs" title="Search songs">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <span>Search title, lyrics, author...</span>
+          <span>Laa Zonna</span>
+        </button>
+      </div>
+      <div class="ns-tools" role="group" aria-label="Shortcuts">
+        <button type="button" class="ns-tool" data-action="openFavsThenClose" title="Favourites" aria-label="Favourites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+        <button type="button" class="ns-tool" data-action="openHistoryThenClose" title="History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></button>
+        <button type="button" class="ns-tool" data-action="openPlaylistsThenClose" title="Playlist" aria-label="Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
+        <button type="button" class="ns-tool" data-action="openSettingsThenClose" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        <button type="button" class="ns-tool ns-theme-toggle" id="nsThemeToggle" data-action="toggleSiteTheme" title="Switch to light mode" aria-label="Switch to light mode">
+          <svg class="ns-theme-ic icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="ns-theme-ic icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
       <button class="menu-btn" id="menuBtn" data-action="toggleSidebar" title="Menu">
@@ -76,7 +94,7 @@
     </div>
     <div class="modal-body modal-menu-body">
       <div class="sidebar-section">
-        <div class="sidebar-label">Songbooks</div>
+        <div class="sidebar-label">Labu</div>
         <div id="sidebarGroups"></div>
       </div>
       <div class="sidebar-divider"></div>
@@ -101,10 +119,10 @@
   </div>
   <div class="hero fade-in">
     <h1>Khristian Labu</h1>
-    <p id="heroDesc">1,407 hymns and songs of faith</p>
+    <p id="heroDesc">1,407 laa and songs of faith</p>
     <div class="stats">
       <div class="stat"><div class="stat-num" id="statSongs">1,407</div><div class="stat-label">Songs</div></div>
-      <div class="stat"><div class="stat-num" id="statBooks">17</div><div class="stat-label">Songbooks</div></div>
+      <div class="stat"><div class="stat-num" id="statBooks">17</div><div class="stat-label">Labu</div></div>
       <div class="stat"><div class="stat-num">∞</div><div class="stat-label">Blessings</div></div>
     </div>
     <button id="retryDataBtn" class="retry-data is-hidden group-back-btn" data-action="retryLoad">↻&nbsp; Retry</button>
@@ -112,11 +130,14 @@
   <div class="home-brand" id="homeBrand">
     <div class="hb-halo"></div>
     <img class="hb-logo" src="logo.png" alt="">
+    <div class="ns-solfa" aria-hidden="true"><span class="ns-so ns-red">d</span><span class="ns-so">r</span><span class="ns-so ns-red">m</span><span class="ns-so">f</span><span class="ns-so ns-red">s</span><span class="ns-so">l</span><span class="ns-so">t</span><span class="ns-so ns-red">d</span></div>
     <h1 class="hb-name">Khristian Labu</h1>
     <div class="hb-kicker">Gospel Songbook</div>
-    <p class="hb-meta" id="homeBrandMeta">17 songbooks · 5,723 hymns</p>
+    <h1 class="ns-title"><span class="ns-title-a">Toupa Phat In</span><span class="ns-title-b-row"><span class="ns-title-b">laa sa ni</span><span class="hb-meta ns-meta-desk" id="homeBrandMetaDesk">17 labu · 5,723 laa</span></span></h1>
+    <p class="hb-meta" id="homeBrandMeta">17 labu · 5,723 laa</p>
+    <button type="button" class="ns-search" data-action="openSearchModal" aria-label="Search songs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><span>Laa Zonna</span></button>
   </div>
-  <div class="home-head"><h2 id="homeHeadTitle">Songbooks</h2><p class="home-head-meta" id="homeHeadMeta">Hymns by collection</p><p class="home-head-desc" id="homeHeadDesc"></p></div>
+  <div class="home-head"><div class="home-head-row"><button type="button" class="ns-mob-back" data-action="navBack" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="homeHeadTitle">Labu</h2></div><p class="home-head-meta" id="homeHeadMeta">Laa by collection</p><p class="home-head-desc" id="homeHeadDesc"></p></div>
   <div class="categories" id="groupGrid"></div>
   <div class="categories" id="categoryGrid" class="is-hidden"></div>
   <div class="home-actions" id="homeActions" hidden>
@@ -185,10 +206,10 @@
     </div>
     <div class="admin-toolbar">
       <select class="admin-filter" id="adminFilterSelect" data-change-action="adminBook">
-        <option value="all">All Songbooks</option>
+        <option value="all">All Labu</option>
       </select>
       <div class="dd" id="adminFilterDD">
-        <button type="button" class="dd-btn" id="adminFilterBtn"><span id="adminFilterLabel">All Songbooks</span><svg class="chev" viewBox="0 0 16 16" fill="currentColor"><path d="M8 11L3 6h10z"/></svg></button>
+        <button type="button" class="dd-btn" id="adminFilterBtn"><span id="adminFilterLabel">All Labu</span><svg class="chev" viewBox="0 0 16 16" fill="currentColor"><path d="M8 11L3 6h10z"/></svg></button>
         <div class="dd-menu" id="adminFilterMenu"></div>
       </div>
       <input type="text" id="adminSearchInput" placeholder="Search songs..." data-input-action="adminSearch" class="admin-search">
@@ -575,7 +596,7 @@ Second verse line 2"></textarea>
     </section>
 
     <section class="settings-group">
-      <div class="settings-label">Songbooks</div>
+      <div class="settings-label">Labu</div>
       <div class="glass-card settings-list" id="songbookPrefs"></div>
     </section>
 
@@ -815,7 +836,7 @@ Second verse line 2"></textarea>
     <div class="search-modal-head">
       <div class="search-modal-field">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <input id="searchModalInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Search songs, lyrics, authors…" data-input-action="search" data-enter-action="submitSearch">
+        <input id="searchModalInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Laa Zonna" data-input-action="search" data-enter-action="submitSearch">
         <button type="button" class="search-modal-clear" id="searchModalClear" data-action="clearSearchInput" aria-label="Clear search">×</button>
       </div>
       <button class="search-modal-cancel" type="button" data-action="closeSearchModal">Cancel</button>
@@ -823,7 +844,7 @@ Second verse line 2"></textarea>
     <div class="search-modal-toolbar">
       <button type="button" class="search-book-btn" id="searchBookFilterWrap" aria-label="Songbook filter" aria-haspopup="listbox" aria-expanded="false" data-action="toggleSearchBookMenu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span id="searchBookFilterLabel">All songbooks</span>
+        <span id="searchBookFilterLabel">All labu</span>
         <svg class="search-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <span class="search-scope-pill" id="searchScopePill" hidden></span>

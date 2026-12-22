@@ -45,7 +45,7 @@
     newsreader: 0.46, spectral: 0.48, alegreya: 0.44, outfit: 0.50, inter: 0.53, arial: 0.54,
   };
 
-  const SETTINGS_VERSION = 2;
+  const SETTINGS_VERSION = 3;
 
   const DEFAULT_SETTINGS = {
     v: SETTINGS_VERSION,
@@ -60,13 +60,13 @@
     subFont: 'times',
     subBold: false,
     subItalic: false,
-    subSize: 2.6,
+    subSize: 3.0,
     bodyFont: 'archivo',
     bodyBold: true,
     bodyItalic: false,
     bodySize: 5.6,
     chorusItalic: true,
-    autoAdvance: true,
+    autoAdvance: false,
     interval: 8,
     loop: false,
   };
@@ -98,6 +98,7 @@
       if (Number(input && input.bodySize) === 3.8) s.bodySize = DEFAULT_SETTINGS.bodySize;
       if (Number(input && input.titleSize) === 6.6) s.titleSize = DEFAULT_SETTINGS.titleSize;
       if (Number(input && input.subSize) === 2.2) s.subSize = DEFAULT_SETTINGS.subSize;
+      if (Number(input && input.subSize) === 2.6) s.subSize = DEFAULT_SETTINGS.subSize;
     }
     s.v = SETTINGS_VERSION;
     if (!THEMES[s.theme] && s.theme !== 'custom') s.theme = 'classic';

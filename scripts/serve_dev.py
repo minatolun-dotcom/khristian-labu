@@ -65,11 +65,37 @@ class NoStoreHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+def lan_ips():
+    """Best-effort local IPv4 addresses so a phone on the same Wi-Fi can connect."""
+    ips = set()
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(('192.168.1.1', 80))
+        ips.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        import subprocess
+        out = subprocess.run(['hostname', '-I'], capture_output=True, text=True, timeout=2).stdout
+        for ip in out.split():
+            if '.' in ip:
+                ips.add(ip)
+    except Exception:
+        pass
+    return sorted(ips)
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    host = sys.argv[2] if len(sys.argv) > 2 else '0.0.0.0'
     handler = partial(NoStoreHandler, directory=ROOT)
-    with ThreadingHTTPServer(('127.0.0.1', port), handler) as httpd:
+    with ThreadingHTTPServer((host, port), handler) as httpd:
         print(f'serving {ROOT} at http://localhost:{port} (no-store)', flush=True)
+        if host == '0.0.0.0':
+            for ip in lan_ips():
+                print(f'  phone (same Wi-Fi): http://{ip}:{port}', flush=True)
         httpd.serve_forever()
 
 

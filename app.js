@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.87'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.88'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -155,6 +155,10 @@ async function hideBootLoader() {
   requestAnimationFrame(() => el.classList.add('done'));
   setTimeout(() => el.remove(), 840);
 }
+function setBootStatus(text) {
+  const el = document.getElementById('bootStatus');
+  if (el && el.textContent !== text) el.textContent = text;
+}
 function afterPaint() {
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
@@ -166,6 +170,7 @@ async function init() {
   const bootWatchdog = setTimeout(() => {
     const hero = document.getElementById('heroDesc');
     if (hero && /Loading songs/.test(hero.textContent || '')) hero.textContent = 'Still loading songs — check your connection';
+    setBootStatus('Still loading — check your connection');
     console.warn('[Khristian Labu] boot exceeded 12s; releasing the splash');
     hideBootLoader().catch(() => {});
   }, 12000);
@@ -174,6 +179,7 @@ async function init() {
   const ld = document.getElementById('heroDesc');
   if (ld) ld.textContent = 'Loading songs…';
   await loadMeta();
+  setBootStatus('tomchik ana ngak zual aw');
   renderGroups();
   applyTheme();
   renderAccentSwatches();
@@ -186,6 +192,7 @@ async function init() {
   const av = document.getElementById('appVersion'); if (av) av.textContent = APP_VERSION;
   runningVersion().then(v => { if (av && v !== APP_VERSION) av.textContent = v; });
   const chordLoad = loadChordCharts();
+  setBootStatus('man himai ta');
   songsDone = loadSongs().catch(e => console.error('[Khristian Labu]', e));
   if (_wakeOn) requestWakeLock();
   // seed the History API so the browser Back/Forward buttons traverse in-app views
@@ -205,6 +212,7 @@ async function init() {
   // and the home grid has been rendered from it.
   await songsDone;
   await chordLoad;
+  setBootStatus('manchet');
   // The native splash uses the same mark at the same size. Do not begin the
   // handoff until the web copy has decoded, or the logo can visibly pop in.
   const bootLogo = document.querySelector('.boot-logo');
@@ -1086,7 +1094,7 @@ function proposalCategories(proposal, publishedSong) {
   const payload = (proposal && proposal.payload) || {};
   const out = [];
   if (proposal.kind === 'chord') { out.push({ id: 'chords', label: 'Chords' }); return out; }
-  if (proposal.kind === 'struct') { out.push({ id: 'structure', label: 'Songbooks' }); return out; }
+  if (proposal.kind === 'struct') { out.push({ id: 'structure', label: 'Labu' }); return out; }
   if (payload.op === 'delete') { out.push({ id: 'delete', label: 'Deletes the song' }); return out; }
   // A song published by an earlier approval may not be in the bundled corpus;
   // the server's published snapshot is the better "before" in that case.
@@ -2064,10 +2072,13 @@ function updateStats() {
   // books inside them (17) so the hero isn't misleading.
   const books = groups.reduce((n, g) => n + ((g.books && g.books.length) || 0), 0);
   document.getElementById('statBooks').textContent = books;
-  document.getElementById('heroDesc').textContent = s + ' hymns and songs of faith';
+  document.getElementById('heroDesc').textContent = s + ' laa and songs of faith';
   setHomeHead(currentHomeGrid === 'categoryGrid' ? currentGroup : null);
+  const metaText = books + ' labu \u00b7 ' + s + ' laa';
   const hbm = document.getElementById('homeBrandMeta');
-  if (hbm) hbm.textContent = books + ' songbooks \u00b7 ' + s + ' hymns';
+  if (hbm) hbm.textContent = metaText;
+  const hbmd = document.getElementById('homeBrandMetaDesk');
+  if (hbmd) hbmd.textContent = metaText;
   const opt = document.getElementById('exportAllOption');
   if (opt) {
     const allTotal = CAT_ORDER.reduce((n, k) => n + (SONGS[k]?.songs?.length || 0), 0);
@@ -2750,6 +2761,27 @@ document.addEventListener('animationend', e => {
 // transition rides this: going deeper enters from the right, coming back enters
 // from the left, so movement reads as travel rather than as a fresh paint.
 const _VIEW_DEPTH = { home: 0, list: 1, settings: 1, admin: 1, login: 1, studio: 1, adminAccount: 2, review: 2, detail: 2 };
+// ponytail: on phones, a page whose content fits the screen must not scroll or
+// bounce. Lock the document only while the active page fits; a long list or a
+// taller font unlocks itself automatically (ResizeObserver watches body height).
+let _fitLockRaf = 0;
+function syncPageFitLock() {
+  cancelAnimationFrame(_fitLockRaf);
+  _fitLockRaf = requestAnimationFrame(() => {
+    const root = document.documentElement;
+    if (!window.matchMedia('(max-width: 768px)').matches || document.body.dataset.view === 'detail') {
+      root.classList.remove('page-fit-lock');
+      return;
+    }
+    root.classList.remove('page-fit-lock');
+    const fits = root.scrollHeight <= window.innerHeight + 1;
+    root.classList.toggle('page-fit-lock', fits);
+    if (fits && window.scrollY) window.scrollTo(0, 0);
+  });
+}
+if ('ResizeObserver' in window) new ResizeObserver(syncPageFitLock).observe(document.body);
+window.addEventListener('resize', syncPageFitLock);
+window.addEventListener('load', syncPageFitLock);
 function showView(v) {
   // Slide Studio is its own presenter view; leaving it ends its show.
   if (v !== 'studio' && window.LabuPresent && typeof window.LabuPresent.isStudioHost === 'function' && window.LabuPresent.isStudioHost()) {
@@ -2791,6 +2823,7 @@ function showView(v) {
   if (v !== 'detail') document.title = 'Khristian Labu - Gospel Songbook';
   syncTabBar();
   scheduleListFastScroll();
+  syncPageFitLock();
 }
 
 // ─── BOTTOM TAB BAR (phone navigation) ───
@@ -3068,18 +3101,15 @@ function setHomeHead(groupId) {
   const meta = document.getElementById('homeHeadMeta');
   const desc = document.getElementById('homeHeadDesc');
   const g = groupId ? GROUPS.find(x => x.id === groupId) : null;
-  if (title) title.textContent = g ? g.name : 'Songbooks';
+  if (title) title.textContent = g ? g.name : 'Labu';
   if (desc) desc.textContent = g && g.desc ? g.desc.trim() : '';
   if (!meta) return;
   if (g) {
     const books = g.books.length;
     const songs = g.books.reduce((n, b) => n + bookCount(b), 0);
-    meta.textContent = books + ' songbook' + (books === 1 ? '' : 's') + ' \u00b7 ' + songs.toLocaleString() + ' hymns';
+    meta.textContent = books + ' labu \u00b7 ' + songs.toLocaleString() + ' laa';
   } else {
-    const groups = enabledGroups();
-    const books = groups.reduce((n, x) => n + ((x.books && x.books.length) || 0), 0);
-    const songs = groups.reduce((n, x) => n + x.books.reduce((m, b) => m + bookCount(b), 0), 0);
-    meta.textContent = books + ' songbooks \u00b7 ' + songs.toLocaleString() + ' hymns';
+    meta.textContent = 'Laa by collection';
   }
 }
 function renderGroups() {
@@ -3105,7 +3135,7 @@ function renderGroups() {
   grid.innerHTML = '';
   const groups = enabledGroups();
   if (!groups.length) {
-    grid.innerHTML = '<div class="no-results"><div class="icon">'+SVG.book+'</div><p>All songbooks are turned off.<br><button class="group-back-btn" type="button" data-action="openSettings">Choose songbooks</button></p></div>';
+    grid.innerHTML = '<div class="no-results"><div class="icon">'+SVG.book+'</div><p>All labu are turned off.<br><button class="group-back-btn" type="button" data-action="openSettings">Choose labu</button></p></div>';
     _rv = { grid: 'group', group: null, cat: null, listKind: 'home', pid: null };
     return;
   }
@@ -3211,7 +3241,7 @@ function listHeaderHTML(key) {
   const sortSvg = listSortMode === 'num'
     ? '<svg class="sort-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>'
     : '<svg class="sort-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>';
-  return '<div class="list-head-row"><div class="list-head-title"><span class="list-head-icon">'+catSvgOf(key)+'</span><h2>'+esc(SONGS[key].info.name)+'</h2></div><button data-action="toggleSort" class="list-action-btn">'+sortSvg+' Sort: '+(listSortMode==='num'?'Number':'Name')+'</button></div><p class="list-head-desc">'+esc(SONGS[key].info.description||'')+' · '+SONGS[key].songs.length+' songs</p>';
+  return '<div class="list-head-row"><button type="button" class="ns-mob-back" data-action="navBack" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><div class="list-head-title"><span class="list-head-icon">'+catSvgOf(key)+'</span><h2>'+esc(SONGS[key].info.name)+'</h2></div><button data-action="toggleSort" class="list-action-btn">'+sortSvg+' Sort: '+(listSortMode==='num'?'Number':'Name')+'</button></div><p class="list-head-desc">'+esc(SONGS[key].info.description||'')+' · '+SONGS[key].songs.length+' songs</p>';
 }
 
 async function openCategory(key, force) {
@@ -3250,7 +3280,7 @@ function songListFragment(songs, bookName) {
     item.onclick = () => openSong(song);
     const meta = [bookName, song.author, song.key ? 'Key: ' + song.key : ''].filter(Boolean).join(' · ');
     const numDisplay = song.number || (i+1);
-    item.innerHTML = '<div class="song-num">'+esc(String(numDisplay))+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div>';
+    item.innerHTML = '<div class="song-num">'+esc(String(numDisplay))+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div><div class="song-author">'+esc(song.author || '')+'</div>';
     frag.appendChild(item);
   });
   return frag;
@@ -5937,11 +5967,11 @@ function renderSearchBookMenu() {
       '<span>' + esc(label) + '</span>' + (active ? '<span class="search-menu-check" aria-hidden="true">✓</span>' : '') +
     '</button>';
   let html = '<div class="search-menu-label">Search in</div>';
-  html += item('all', 'All songbooks', searchBook === 'all');
+  html += item('all', 'All labu', searchBook === 'all');
   enabledGroups().forEach(group => {
     const books = (group.books || []).filter(key => SONGS[key] && SONGS[key].songs);
     if (!books.length) return;
-    html += '<div class="search-menu-group">' + esc(group.name || 'Songbooks') + '</div>';
+    html += '<div class="search-menu-group">' + esc(group.name || 'Labu') + '</div>';
     books.forEach(key => { html += item(key, bookName(key), searchBook === key); });
   });
   menu.innerHTML = html;
@@ -6009,7 +6039,7 @@ function renderSearchBookFilter() {
   wrap.hidden = false;
   pill.hidden = true;
   if (searchBook !== 'all' && !searchBookKeys().includes(searchBook)) searchBook = 'all';
-  label.textContent = searchBook === 'all' ? 'All songbooks' : bookName(searchBook);
+  label.textContent = searchBook === 'all' ? 'All labu' : bookName(searchBook);
 }
 async function openSearchModal() {
   await ensureSongs();
@@ -6300,11 +6330,38 @@ function syncStatusBarFallback() {
 }
 window.addEventListener('resize', syncStatusBarFallback);
 
+function _resolvedThemeLight(mode) {
+  if (mode === 'system') return window.matchMedia('(prefers-color-scheme: light)').matches;
+  return mode === 'light';
+}
 function setTheme(mode) {
-  localStorage.setItem('labu-theme', mode);
-  applyTheme();
-  renderGroups();
-  renderSidebarGroups();
+  const doc = document.documentElement;
+  const curLight = doc.getAttribute('data-theme') === 'light';
+  const nextLight = _resolvedThemeLight(mode);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const commit = () => {
+    localStorage.setItem('labu-theme', mode);
+    applyTheme();
+    renderGroups();
+    renderSidebarGroups();
+  };
+  if (reduce || curLight === nextLight || !document.body || typeof document.startViewTransition !== 'function') {
+    commit();
+    return;
+  }
+  // A circle opens from the theme button and reveals the new palette over the
+  // old page snapshot, so the screen is never blank during the switch.
+  const btn = document.getElementById('nsThemeToggle');
+  if (btn) {
+    const r = btn.getBoundingClientRect();
+    doc.style.setProperty('--ns-vt-x', (r.left + r.width / 2) + 'px');
+    doc.style.setProperty('--ns-vt-y', (r.top + r.height / 2) + 'px');
+  } else {
+    doc.style.removeProperty('--ns-vt-x');
+    doc.style.removeProperty('--ns-vt-y');
+  }
+  const trans = document.startViewTransition(commit);
+  trans.finished.catch(() => {});
 }
 
 function syncSegmented(id, idx) {
@@ -6319,6 +6376,13 @@ function syncSegmented(id, idx) {
 }
 function updateThemeButtons(active) {
   syncSegmented('themeOptions', ['light','dark','system'].indexOf(active));
+  const toggle = document.getElementById('nsThemeToggle');
+  if (toggle) {
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const label = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
+  }
 }
 // Fourteen dyes. The chosen one becomes --band, so it drives the tab rail, primary
 // buttons, switches, sliders, chips and the floating block — not just a highlight.
@@ -6884,7 +6948,7 @@ function renderAdminPanel() {
   const allCount = Object.values(SONGS).filter(s => s && s.songs).reduce((n, s) => n + s.songs.length, 0);
   const allOpt = document.createElement('option');
   allOpt.value = 'all';
-  allOpt.textContent = 'All Songbooks (' + allCount + ')';
+  allOpt.textContent = 'All Labu (' + allCount + ')';
   sel.appendChild(allOpt);
   Object.keys(SONGS).filter(k => SONGS[k] && SONGS[k].songs).forEach(k => {
     const opt = document.createElement('option');
@@ -7706,7 +7770,7 @@ async function renderSongbookManage() {
   await ensureSongs();
   const el = document.getElementById('songbookManage');
   if (!el) return;
-  let html = '<div class="sb-manage-header"><h3>Songbooks</h3></div>';
+  let html = '<div class="sb-manage-header"><h3>Labu</h3></div>';
   (SONGS.groups || []).forEach(g => {
     const books = g.books || [];
     let total = 0;
@@ -8080,7 +8144,7 @@ function updateSettingsUI() {
 function renderSongbookPrefs() {
   const host = document.getElementById('songbookPrefs');
   if (!host) return;
-  if (!GROUPS.length) { host.innerHTML = '<p class="settings-note settings-note-inline">Loading songbooks…</p>'; return; }
+  if (!GROUPS.length) { host.innerHTML = '<p class="settings-note settings-note-inline">Loading labu…</p>'; return; }
   host.innerHTML = GROUPS.map(g => {
     const on = !isGroupDisabled(g.id);
     const total = (g.books || []).reduce((n, b) => n + bookCount(b), 0);
@@ -8699,6 +8763,7 @@ const CLICK_ACTIONS = {
   ceNudgeKey: el => ceNudgeKey(Number(el.dataset.step)),
   transposeChordView: el => transposeChordView(Number(el.dataset.step)),
   setTheme: el => setTheme(el.dataset.theme),
+  toggleSiteTheme: () => setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'),
   setWakeLock: () => setWakeLock(!_wakeOn),
   setHaptics: () => setHaptics(!_hapticsOn),
   tabGo: el => tabGo(el.dataset.tab),

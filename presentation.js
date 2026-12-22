@@ -743,7 +743,9 @@
     if (!Core || !Array.isArray(slides) || !slides.length) return;
     if (state.active) endPresentation();
     opts = opts || {};
-    state.settings = Core.loadSettings();
+    // Every show starts in manual mode. The operator can turn on auto-advance
+    // from the controls or the settings drawer when it is needed.
+    state.settings = Core.withPatch(Core.loadSettings(), { autoAdvance: false });
     ensureOverlay();
 
     state.slides = slides.map(function (s) { return Object.assign({}, s); });
@@ -752,7 +754,7 @@
     state.bookLabel = opts.bookLabel || '';
     state.subtitle = opts.subtitle != null ? String(opts.subtitle) : (state.slides[0] ? (state.slides[0].subtitle || '') : '');
     state.host = opts.host === 'studio' ? 'studio' : 'reader';
-    state.playing = !!state.settings.autoAdvance && state.slides.length > 1;
+    state.playing = false;
     state.blackout = false;
     state.external = false;
     state.slideElapsed = 0;
