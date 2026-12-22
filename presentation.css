@@ -917,7 +917,7 @@ body.pres-page::after { display: none !important; }
 /* ─── Home entry (web only) ─── */
 .studio-entry-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem 2rem 0; display: flex; justify-content: center; }
 #homeView.category-mode .studio-entry-wrap,
-body.native-app .studio-entry-wrap { display: none !important; }
+body.app-native .studio-entry-wrap { display: none !important; }
 .studio-entry {
   appearance: none; display: inline-flex; align-items: center; gap: 12px;
   min-height: 54px; padding: 7px 16px 7px 9px; border-radius: 999px;

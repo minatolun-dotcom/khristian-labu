@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.88'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.89'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -292,8 +292,8 @@ function initHomeActions() {
   if (!wrap) return;
   if (isNativeApp()) {
     wrap.remove();
-    document.documentElement.classList.add('native-app');
-    document.body.classList.add('native-app');
+    document.documentElement.classList.add('app-native');
+    document.body.classList.add('app-native');
     return;
   }
   const apk = document.getElementById('homeApkBtn'); if (apk) apk.href = apkDownloadUrl();

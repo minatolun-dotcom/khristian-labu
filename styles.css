@@ -81,8 +81,8 @@ body.boot-loading{overflow:hidden;}
 }
 ::-webkit-scrollbar{width:6px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
 /* The APK has its own list rail; suppress the stock document scrollbar. */
-html.native-app{scrollbar-width:none;-ms-overflow-style:none;}
-html.native-app::-webkit-scrollbar,html.native-app body::-webkit-scrollbar{width:0;height:0;display:none;}
+html.app-native{scrollbar-width:none;-ms-overflow-style:none;}
+html.app-native::-webkit-scrollbar,html.app-native body::-webkit-scrollbar{width:0;height:0;display:none;}
 input,textarea,select,button{font-family:inherit;}
 
 
@@ -169,7 +169,7 @@ nav{position:sticky;top:0;z-index:100;background:var(--bg);border-bottom:1px sol
 /* The APK has no install links, so the collection grid owns the bottom auto
    margin too: brand + cards centre as one block when they fit, and the grid
    grows upward naturally as more songbooks are enabled. */
-body.native-app #homeView.home-root #groupGrid{margin-bottom:auto;}
+body.app-native #homeView.home-root #groupGrid{margin-bottom:auto;}
 .cat-card{background:var(--card);border:1px solid var(--border);border-radius:26px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:1.75rem;cursor:pointer;transition:transform 0.4s cubic-bezier(0.25,0.46,0.45,0.94),border-color 0.4s,box-shadow 0.4s,background-color 0.4s;position:relative;overflow:hidden;}
 [data-theme="light"] .cat-card{background:var(--card);border:1px solid var(--border);box-shadow:0 6px 18px rgba(20,32,64,.08);}
 .cat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent);opacity:0;transition:opacity 0.4s ease;}
@@ -750,7 +750,7 @@ body[data-view="list"] #listFastScroll.on{display:block;pointer-events:auto;}
 @media(min-width:769px){.update-fab{bottom:24px;}}
 @media(max-width:768px){.update-banner{max-width:calc(100vw - 2rem);padding:24px 18px 18px;}}
 #checkUpdateRow{display:none;}
-body.native-app #checkUpdateRow{display:flex;}
+body.app-native #checkUpdateRow{display:flex;}
 .settings-update-note{padding:0.65rem 0.9rem;font-size:0.78rem;line-height:1.45;color:var(--text3);border-top:1px solid var(--border);}
 .settings-update-note[hidden]{display:none;}
 
@@ -2291,8 +2291,8 @@ body[data-view="review"] nav{display:none;}
    NIGHT SERVICE · desktop + tablet web only
 
    Forest-black ground, panel green, bone ink and candle brass. Display in
-   EB Garamond, body in Literata. Scoped to >=769px and the website only, so
-   the mobile web view and the Android app keep their current design.
+   EB Garamond, body in Literata. Applies to >=769px on the website and in
+   the Android app.
    ═══════════════════════════════════════════════════════════════════════ */
 .ns-solfa,.ns-title,.ns-search,.ns-tools{display:none;}
 
@@ -2856,8 +2856,9 @@ body[data-view="review"] nav{display:none;}
    Same Night palette and type as the desktop page: flat hairline index
    rows, EB Garamond headings, Literata reading text, solid hairline bottom
    tab bar. No solfa letter strip, no home search box, no Slide Studio or
-   presentation entry on the phone. Scoped to <=768px and the website only,
-   so the Android bundle keeps its own design.
+   presentation entry on the phone. Applies to <=768px on the website and in
+   the Android app (the app marks itself with body.app-native, not
+   body.native-app, so these rules match there too).
    ═══════════════════════════════════════════════════════════════════════ */
 .ns-mob-back{display:none;}
 
