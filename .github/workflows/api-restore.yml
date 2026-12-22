@@ -135,6 +135,21 @@ jobs:
             printf '%s' "$SETUP_TOKEN" | npx --no-install wrangler secret put SETUP_TOKEN --config workers/api/wrangler.prod.jsonc
           fi
 
+      # A re-created custom domain can take a few seconds to serve its TLS
+      # certificate. Retry the check so a slow edge handshake does not turn a
+      # successful restore into a red run and an email.
       - name: Confirm the public API answers again
         if: steps.deploy.outcome == 'success'
-        run: node scripts/check_api_health.mjs https://api.labu.lengkhawm.online https://labu.lengkhawm.online
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if node scripts/check_api_health.mjs https://api.labu.lengkhawm.online https://labu.lengkhawm.online; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 8 ]; then
+              echo "::warning::Public API is not ready yet (attempt $attempt); waiting 15s"
+              sleep 15
+            fi
+          done
+          echo "::error::Worker deployed, but the public API did not answer after retries"
+          exit 1

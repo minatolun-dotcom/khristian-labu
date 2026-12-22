@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Projector — Khristian Labu</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="presentation.css">
+</head>
+<body class="pres-page projection-page">
+<div id="projectionRoot" class="projection-root">
+  <div class="projection-stage" id="projectionStage">
+    <div class="projection-host" id="projectionHost"></div>
+  </div>
+  <div class="projection-blackout" id="projectionBlackout"></div>
+  <div class="projection-progress" aria-hidden="true"><span class="projection-progress-fill" id="projectionProgressFill"></span></div>
+  <div class="projection-wait" id="projectionWait">
+    <div class="projection-wait-text">Waiting for slides…</div>
+    <div class="projection-wait-sub">Start a show from Slide Studio or a song menu.</div>
+  </div>
+  <div class="projection-hint" id="projectionHint">Click the full-screen button, or press F, to fill this screen.</div>
+  <button type="button" class="projection-fs-btn" id="projectionFsBtn" aria-label="Toggle full screen" title="Full screen (F)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+  </button>
+</div>
+<script src="presentation-core.js"></script>
+<script src="projection.js"></script>
+</body>
+</html>

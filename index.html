@@ -20,6 +20,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Khristian Labu">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="presentation.css">
 </head>
 <body data-view="home" class="boot-loading">
 <div id="bootLoader" role="status" aria-label="Khristian Labu is starting">
@@ -91,6 +92,13 @@
 
 <!-- HOME -->
 <div class="view active home-root" id="homeView">
+  <div class="studio-entry-wrap" id="studioEntryWrap">
+    <button type="button" class="studio-entry" data-action="openStudio" title="Build and project a service">
+      <span class="studio-entry-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><polygon points="10 8 15 10 10 12"/></svg></span>
+      <span class="studio-entry-copy"><span class="studio-entry-title">Slide Studio</span><span class="studio-entry-sub">Build an event, edit slides, and project</span></span>
+      <span class="studio-entry-arrow" aria-hidden="true">&rsaquo;</span>
+    </button>
+  </div>
   <div class="hero fade-in">
     <h1>Khristian Labu</h1>
     <p id="heroDesc">1,407 hymns and songs of faith</p>
@@ -137,11 +145,19 @@
 <!-- SONG DETAIL: flex column = scrollable lyrics area (clips above the footer) + a
      separate footer (sliders + song actions) that lyrics can never pass behind. -->
 <div class="view" id="detailView">
-  <div class="song-scroll" id="songScroll">
-    <div class="song-detail-ghost" id="songDetailGhost"></div>
-    <div class="song-detail" id="songDetail"></div>
+  <div class="song-pager" id="songPager">
+    <div class="song-detail-ghost" id="songDetailGhostPrev" aria-hidden="true"></div>
+    <div class="song-detail-ghost" id="songDetailGhost" aria-hidden="true"></div>
+    <div class="song-scroll" id="songScroll">
+      <div class="song-detail" id="songDetail"></div>
+    </div>
   </div>
   <div id="readerControlsHost"></div>
+</div>
+
+<!-- SLIDE STUDIO -->
+<div class="view" id="studioView" aria-label="Slide Studio">
+  <div id="studioRoot" class="studio-root"></div>
 </div>
 
 <!-- ADMIN PANEL -->
@@ -882,6 +898,9 @@ Second verse line 2"></textarea>
 </div>
 
 <script src="cloud-sync.js"></script>
+<script src="presentation-core.js"></script>
+<script src="presentation.js"></script>
 <script src="app.js"></script>
+<script src="studio.js"></script>
 </body>
 </html>

@@ -12,15 +12,20 @@
 @font-face{font-family:'Newsreader';font-style:normal;font-weight:400;font-display:swap;src:url('assets/fonts/newsreader-400.woff2') format('woff2');}
 @font-face{font-family:'Spectral';font-style:normal;font-weight:400;font-display:swap;src:url('assets/fonts/spectral-400.woff2') format('woff2');}
 @font-face{font-family:'Alegreya';font-style:normal;font-weight:400;font-display:swap;src:url('assets/fonts/alegreya-400.woff2') format('woff2');}
+/* Slide presentation face: bundled for offline projection (normal + italic, latin + latin-ext). */
+@font-face{font-family:'Archivo Narrow';font-style:normal;font-weight:400 700;font-display:swap;src:url('assets/fonts/archivonarrow-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+@font-face{font-family:'Archivo Narrow';font-style:normal;font-weight:400 700;font-display:swap;src:url('assets/fonts/archivonarrow-latin-ext.woff2') format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+@font-face{font-family:'Archivo Narrow';font-style:italic;font-weight:400 700;font-display:swap;src:url('assets/fonts/archivonarrow-italic-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+@font-face{font-family:'Archivo Narrow';font-style:italic;font-weight:400 700;font-display:swap;src:url('assets/fonts/archivonarrow-italic-latin-ext.woff2') format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;}
 
  :root {
    color-scheme: dark;
    /* Puan: indigo dye ground, bone ink, madder band, brass notation. */
    --bg:#0B0E14;--bg2:#10141C;--bg3:#161B24;--card:#141922;--card-hover:#1B212C;
    --border:#262C38;--text:#F1E9DA;--text2:#AAB2C0;--text3:#7F8898;
-   --accent:#A8392A;--accent2:#C24430;--accent-ink:#E79076;--accent-glow:rgba(207,74,50,0.14);
+   --accent:#7E4B64;--accent2:#9A5B7A;--accent-ink:#C8A6B7;--accent-glow:rgba(154,91,122,0.14);
    --warm:#D8A93A;--warm-soft:rgba(201,162,39,0.14);--warm-ink:#150E02;
-   --select:#F1E9DA;--select-soft:rgba(207,74,50,.16);--select-rim:rgba(207,74,50,.52);--select-glow:rgba(207,74,50,.10);
+   --select:#F1E9DA;--select-soft:rgba(154,91,122,.16);--select-rim:rgba(154,91,122,.52);--select-glow:rgba(154,91,122,.10);
    --chord:#D9B344;--chord-soft:rgba(217,179,68,.12);--chord-rim:rgba(217,179,68,.40);
    --icon-ink:#F1E9DA;--icon-bg:rgba(241,233,218,.06);
    --green:#4C9A6A;--rose:#E06055;--amber:#D8A93A;--blue:#6E86C9;
@@ -35,11 +40,11 @@
    color-scheme: light;
    --bg:#F4EFE6;--bg2:#FBF8F1;--bg3:#EAE3D5;--card:#FBF8F1;--card-hover:#F2ECE0;
    --border:#D9D0BE;--text:#1B1A17;--text2:#55524A;--text3:#6E6A5F;
-   --accent:#A8392A;--accent2:#C24430;--accent-ink:#8F2F23;--accent-glow:rgba(168,57,42,0.10);
+   --accent:#62364D;--accent2:#6F3D57;--accent-ink:#502C3F;--accent-glow:rgba(111,61,87,0.10);
    --warm:#7A5E0A;--warm-soft:rgba(201,162,39,0.16);--warm-ink:#fff;
-   --select:#1B1A17;--select-soft:rgba(168,57,42,.10);--select-rim:rgba(168,57,42,.45);--select-glow:rgba(168,57,42,.08);
+   --select:#1B1A17;--select-soft:rgba(111,61,87,.10);--select-rim:rgba(111,61,87,.45);--select-glow:rgba(111,61,87,.08);
    --chord:#7A5E0A;--chord-soft:rgba(122,94,10,.10);--chord-rim:rgba(122,94,10,.35);
-   --icon-ink:#8F2F23;--icon-bg:rgba(168,57,42,.08);
+   --icon-ink:#502C3F;--icon-bg:rgba(111,61,87,.08);
    --red:#8F2F3D;--red-ink:#8F2F3D;
    --green:#2F6B57;--rose:#B23B2A;--amber:#8A5B00;--blue:#3A5A9C;
    --ok:#1F6B45;--ok-ink:#FFFFFF;--ok-text:#1F6B45;--ok-wash:rgba(31,107,69,.12);--ok-rim:rgba(31,107,69,.45);
@@ -294,15 +299,19 @@ body[data-view="list"] #listFastScroll.on{display:block;pointer-events:auto;}
    it after visiting a song). Hidden by default via .view{display:none}. */
 #detailView.active{display:flex;flex-direction:column;}
 #detailView.swiping{overflow:hidden;}
-.song-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;position:relative;touch-action:pan-y;}
-.song-scroll .song-detail-ghost{position:absolute;top:0;left:0;right:0;z-index:0;opacity:0;pointer-events:none;will-change:transform;max-width:700px;margin:0 auto;padding:2rem;padding-bottom:32px;}
-.song-detail{max-width:700px;margin:0 auto;padding:2rem;padding-bottom:2rem;position:relative;z-index:1;will-change:transform;}
+.song-pager{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;touch-action:pan-y;}
+.song-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;z-index:1;}
+.song-detail-ghost{position:absolute;inset:0;z-index:0;overflow:hidden;opacity:0;pointer-events:none;max-width:700px;margin:0 auto;padding:2rem;padding-bottom:.75rem;background:var(--bg);}
+.song-detail-ghost *{animation:none!important;}
+.song-detail-ghost .verse:last-child{margin-bottom:0;}
+.song-detail-ghost.swipe-live{will-change:transform;backface-visibility:hidden;}
+.song-detail{max-width:700px;margin:0 auto;padding:2rem;padding-bottom:2rem;position:relative;z-index:1;}
 /* Lyrics end at the switch: the scroll area is already clipped above the footer, so
    leave only a breathing gap instead of a blank line after the last verse. */
 #songDetail.lyrics-mode{padding-bottom:.75rem;}
 #songDetail.lyrics-mode .verse:last-child{margin-bottom:0;}
 /* ponytail: depth cue while dragging — front card lifts with a shadow + slight scale. */
-#detailView.swiping .song-detail{box-shadow:0 18px 50px rgba(0,0,0,0.45);border-radius:var(--radius-sm);}
+#detailView.swiping .song-detail{box-shadow:0 18px 50px rgba(0,0,0,0.45);border-radius:var(--radius-sm);will-change:transform;backface-visibility:hidden;}
 .song-action-btn{width:36px;height:36px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:color var(--transition),background-color var(--transition),border-color var(--transition),box-shadow var(--transition),transform var(--transition);}
 .song-action-btn svg{width:16px;height:16px;}
 .song-action-btn:hover{background:var(--accent-glow);color:var(--accent-ink);border-color:var(--accent-ink);}
@@ -795,7 +804,7 @@ body.native-app #checkUpdateRow{display:flex;}
   .song-title{overflow-wrap:break-word;word-break:break-word;white-space:normal;}
   #detailView{height:calc(100dvh - 54px - var(--sat, 0px));}
   .song-detail{padding:1.25rem 1rem;padding-bottom:1.5rem;}
-  .song-scroll .song-detail-ghost{padding:1.25rem 1rem;padding-bottom:1.5rem;}
+  .song-detail-ghost{padding:1.25rem 1rem;padding-bottom:.75rem;}
   .song-detail-header{gap:0.5rem;}
   .song-nav-btn{width:38px;height:38px;}
   .song-nav-btn svg{width:18px;height:18px;}
@@ -935,7 +944,7 @@ body.native-app #checkUpdateRow{display:flex;}
   .home-brand .hb-logo{width:78px;height:78px;border-radius:50%;object-fit:cover;background:#fff;border:4px solid rgba(39,75,159,.14);box-shadow:0 16px 40px rgba(0,0,0,.38);}
   [data-theme="light"] .home-brand .hb-logo{border:4px solid rgba(39,75,159,.10);box-shadow:0 14px 34px rgba(20,32,64,.16);}
   .home-brand .hb-name{font-family:'Outfit',sans-serif;font-size:2.05rem;font-weight:800;line-height:1.02;letter-spacing:-.045em;margin-top:1rem;color:var(--text);}
-  [data-theme="light"] .home-brand .hb-name{color:#0A1B4D;}
+  [data-theme="light"] .home-brand .hb-name{color:#1C3A78;}
   .home-brand .hb-kicker{display:flex;align-items:center;gap:10px;margin-top:.65rem;font-size:.7rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--text3);}
   .home-brand .hb-kicker::before,.home-brand .hb-kicker::after{content:'';width:26px;height:1px;background:linear-gradient(90deg,transparent,var(--warm));}
   .home-brand .hb-kicker::after{background:linear-gradient(90deg,var(--warm),transparent);}
@@ -1243,7 +1252,7 @@ body.edge-back #detailView .song-detail{box-shadow:-18px 0 48px rgba(0,0,0,.38);
   #homeView.home-root .home-brand .hb-logo{width:88px;height:88px;border-radius:50%;object-fit:cover;background:#fff;border:4px solid rgba(39,75,159,.14);box-shadow:0 16px 40px rgba(0,0,0,.38);}
   [data-theme="light"] #homeView.home-root .home-brand .hb-logo{border:4px solid rgba(39,75,159,.10);box-shadow:0 14px 34px rgba(20,32,64,.16);}
   #homeView.home-root .home-brand .hb-name{font-family:'Outfit',sans-serif;font-size:clamp(2.35rem,3.2vw,3rem);font-weight:800;line-height:1.02;letter-spacing:-.05em;margin-top:1.05rem;color:var(--text);}
-  [data-theme="light"] #homeView.home-root .home-brand .hb-name{color:#0A1B4D;}
+  [data-theme="light"] #homeView.home-root .home-brand .hb-name{color:#1C3A78;}
   #homeView.home-root .home-brand .hb-kicker{display:flex;align-items:center;gap:12px;margin-top:.72rem;font-size:.72rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--text3);}
   #homeView.home-root .home-brand .hb-kicker::before,#homeView.home-root .home-brand .hb-kicker::after{content:'';width:34px;height:1px;background:linear-gradient(90deg,transparent,var(--warm));}
   #homeView.home-root .home-brand .hb-kicker::after{background:linear-gradient(90deg,var(--warm),transparent);}
@@ -1413,7 +1422,7 @@ body.edge-back #detailView .song-detail{box-shadow:-18px 0 48px rgba(0,0,0,.38);
 :root{
   --surface:#10141C;--surface-2:#161B24;--surface-3:#1C222D;
   --rule:#262C38;--rule-strong:#39434F;
-  --band:#CF4A32;--band-deep:#A8392A;--band-bright:#E46245;--band-wash:rgba(207,74,50,.13);
+  --band:#9A5B7A;--band-deep:#7E4B64;--band-bright:#A66F8A;--band-wash:rgba(154,91,122,.13);
   --band-ink:#FBF4E8;
   --brass:#C9A227;
   --glass-a:var(--surface);--glass-b:var(--surface);
@@ -1423,7 +1432,7 @@ body.edge-back #detailView .song-detail{box-shadow:-18px 0 48px rgba(0,0,0,.38);
 [data-theme="light"]{
   --surface:#FBF8F1;--surface-2:#F3EEE3;--surface-3:#EAE3D5;
   --rule:#D9D0BE;--rule-strong:#BFB29A;
-  --band:#A8392A;--band-deep:#8F2F23;--band-bright:#B23B2A;--band-wash:rgba(168,57,42,.10);
+  --band:#6F3D57;--band-deep:#62364D;--band-bright:#7D5068;--band-wash:rgba(111,61,87,.10);
   --band-ink:#FBF4E8;
   --brass:#7A5E0A;
   --glass-a:var(--surface);--glass-b:var(--surface);
@@ -1436,13 +1445,13 @@ body.edge-back #detailView .song-detail{box-shadow:-18px 0 48px rgba(0,0,0,.38);
 body::before{background:none;background-size:auto;}
 body::after{
   background:
-    radial-gradient(ellipse 70% 44% at 6% -6%,rgba(207,74,50,.10) 0%,transparent 62%),
+    radial-gradient(ellipse 70% 44% at 6% -6%,rgba(154,91,122,.10) 0%,transparent 62%),
     radial-gradient(ellipse 62% 42% at 98% 106%,rgba(39,75,159,.18) 0%,transparent 64%);
 }
 [data-theme="light"] body::before{background:none;}
 [data-theme="light"] body::after{
   background:
-    radial-gradient(ellipse 70% 44% at 6% -6%,rgba(168,57,42,.07) 0%,transparent 62%),
+    radial-gradient(ellipse 70% 44% at 6% -6%,rgba(111,61,87,.07) 0%,transparent 62%),
     radial-gradient(ellipse 62% 42% at 98% 106%,rgba(39,75,159,.06) 0%,transparent 64%);
 }
 
@@ -1699,8 +1708,8 @@ body::after{
 /* Light-theme tab rail: the band, not the old glass pill. */
 [data-theme="light"] #tabBar .tab-pill{border:0;box-shadow:none;background:var(--band);}
 #tabBar .tab{color:var(--text2);}
-.hb-halo{background:radial-gradient(circle,rgba(207,74,50,.20) 0%,rgba(207,74,50,.06) 44%,transparent 68%);}
-[data-theme="light"] .hb-halo{background:radial-gradient(circle,rgba(168,57,42,.12) 0%,rgba(168,57,42,.04) 44%,transparent 68%);}
+.hb-halo{background:radial-gradient(circle,rgba(154,91,122,.20) 0%,rgba(154,91,122,.06) 44%,transparent 68%);}
+[data-theme="light"] .hb-halo{background:radial-gradient(circle,rgba(111,61,87,.12) 0%,rgba(111,61,87,.04) 44%,transparent 68%);}
 
 /* ── Motion: the weft across pages ────────────────────────────────────────
    A page change is the shuttle crossing the cloth: the incoming page enters
@@ -2269,3 +2278,7 @@ body[data-view="review"] nav{display:none;}
   .cloud-item-actions{flex:0 0 auto;}
   .cloud-filter:hover{border-color:var(--warm);}
 }
+
+/* Home masthead: no blue glow behind the logo and name in light mode. */
+[data-theme="light"] .home-brand .hb-halo,
+[data-theme="light"] #homeView.home-root .home-brand .hb-halo { background: none; }

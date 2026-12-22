@@ -7,6 +7,30 @@
 /styles.css
   Cache-Control: no-cache
 
+/presentation.css
+  Cache-Control: no-cache
+
+/presentation-core.js
+  Cache-Control: no-cache
+
+/presentation.js
+  Cache-Control: no-cache
+
+/presenter.html
+  Cache-Control: no-cache
+
+/presenter.js
+  Cache-Control: no-cache
+
+/projection.html
+  Cache-Control: no-cache
+
+/projection.js
+  Cache-Control: no-cache
+
+/studio.js
+  Cache-Control: no-cache
+
 /version.json
   Cache-Control: no-store
 

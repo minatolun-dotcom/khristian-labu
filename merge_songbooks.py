@@ -147,13 +147,22 @@ def zomi_books(path):
         n = used.get(base, 0)
         used[base] = n + 1
         sid = base if n == 0 else base + ('bc'[n - 1] if n < 3 else 'x' + str(n))
+        verses = zomi_verses(s.get('body', ''))
+        author = ''
+        # Phatna Luangkhawm prints the author as a standalone first stanza.
+        # It is metadata, not verse 1, so move it out before the reader numbers verses.
+        if code == 'ZP' and verses:
+            first_lines = [ln.strip() for ln in (verses[0].get('lines') or []) if ln.strip()]
+            if len(first_lines) == 1 and re.fullmatch(r'T\.?\s*Pumkhothang', first_lines[0], re.I):
+                author = 'T. Pumkhothang'
+                verses = verses[1:]
         song = {
             'id': sid,
             'title': s.get('title', '').strip(),
-            'author': '',
+            'author': author,
             'number': str(num),
             'key': clean_key(s.get('key')),
-            'verses': zomi_verses(s.get('body', '')),
+            'verses': verses,
         }
         out.setdefault(code, {'info': {'name': name, 'description': 'Zomi Labu', 'icon': ''}, 'songs': []})
         out[code]['songs'].append(song)

@@ -1,0 +1,1398 @@
+// Slide Studio — build an event from songbook songs, edit its slides, preview
+// it like a presenter view, and start the show. Projection goes to a second
+// screen when one is detected; otherwise the normal presenter popup opens.
+(function () {
+  'use strict';
+
+  const Core = window.LabuPresentCore;
+  const root = document.getElementById('studioRoot');
+  if (!Core || !root) return;
+
+  const EVENT_KEY = 'labu-studio-event-v1';
+  const TYPES = {
+    v: 'Verse',
+    c: 'Chorus',
+    b: 'Bridge',
+    pc: 'Pre-Chorus',
+    p: 'Reference',
+  };
+  const IC = {
+    pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    grip: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  };
+
+  const esc = Core.esc;
+  let event = loadEvent();
+  let settings = Core.loadSettings();
+  let sideTab = 'event';
+  let searchQuery = '';
+  let searchTimer = null;
+  let activeSongUid = event.songs[0] ? event.songs[0].uid : null;
+  let selected = null;
+  let live = null;
+  let liveTick = null;
+  let editor = null;
+  let settingsOpen = false;
+  let built = false;
+  let bus = null;
+  let resizeTimer = null;
+  let drag = null;
+  let suppressClickUntil = 0;
+  const el = {};
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function defaultLabel(type) {
+    if (type === 'c') return 'Chorus';
+    if (type === 'b') return 'Bridge';
+    if (type === 'pc') return 'Pre-Chorus';
+    if (type === 'p') return 'Reference';
+    return 'Verse';
+  }
+
+  function normalizeSlide(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.kind === 'title' || raw.type === 'title') {
+      return {
+        uid: raw.uid || uid(),
+        kind: 'title',
+        type: 'title',
+        title: String(raw.title == null ? 'Untitled' : raw.title),
+        subtitle: String(raw.subtitle == null ? '' : raw.subtitle),
+        lines: [],
+      };
+    }
+    const type = TYPES[raw.type] ? raw.type : 'v';
+    let lines = Array.isArray(raw.lines) ? raw.lines.map(function (l) { return String(l == null ? '' : l); }) : [''];
+    if (!lines.length) lines = [''];
+    let verse = 0;
+    let label;
+    if (type === 'v') {
+      verse = Math.max(1, Math.round(Number(raw.verse) || 0) || 1);
+      label = 'Verse ' + verse;
+    } else {
+      label = String(raw.label || '').trim() || defaultLabel(type);
+    }
+    return {
+      uid: raw.uid || uid(),
+      kind: 'stanza',
+      type: type,
+      label: label,
+      verse: verse,
+      lines: lines,
+    };
+  }
+
+  function loadEvent() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(EVENT_KEY) || 'null'); } catch (e) {}
+    if (!raw || !Array.isArray(raw.songs)) return { name: 'Sunday Service', songs: [] };
+    const songs = raw.songs.filter(function (s) { return s && Array.isArray(s.slides); }).map(function (s) {
+      const slides = s.slides.map(normalizeSlide).filter(Boolean);
+      return {
+        uid: s.uid || uid(),
+        songId: String(s.songId || ''),
+        title: String(s.title || (slides[0] && slides[0].title) || 'Untitled'),
+        bookLabel: String(s.bookLabel || ''),
+        slides: slides,
+      };
+    }).filter(function (s) { return s.slides.length; });
+    return { name: String(raw.name || 'Sunday Service'), songs: songs };
+  }
+  function saveEvent() {
+    try { localStorage.setItem(EVENT_KEY, JSON.stringify(event)); } catch (e) {}
+  }
+
+  function findSong(songUid) {
+    for (let i = 0; i < event.songs.length; i++) if (event.songs[i].uid === songUid) return event.songs[i];
+    return null;
+  }
+  function findSongIndex(songUid) {
+    for (let i = 0; i < event.songs.length; i++) if (event.songs[i].uid === songUid) return i;
+    return -1;
+  }
+  function localHostId() {
+    return window.LabuPresent && typeof window.LabuPresent.hostId === 'function' ? window.LabuPresent.hostId() : '';
+  }
+  function fromThisWindow(msg) {
+    const id = localHostId();
+    return !!(msg && (!msg.hostId || !id || msg.hostId === id));
+  }
+  // A Studio show always runs in this window, so another tab’s show is not ours.
+  function isOurLive() {
+    return !!(live && live.host === 'studio' && window.LabuPresent && typeof window.LabuPresent.isStudioHost === 'function' && window.LabuPresent.isStudioHost());
+  }
+  function isLive() { return !!live && fromThisWindow(live); }
+
+  function ensureSelection() {
+    if (selected) {
+      const s = findSong(selected.songUid);
+      if (s && selected.idx >= 0 && selected.idx < s.slides.length) return;
+    }
+    if (activeSongUid) {
+      const a = findSong(activeSongUid);
+      if (a && a.slides.length) { selected = { songUid: a.uid, idx: 0 }; return; }
+    }
+    if (event.songs.length && event.songs[0].slides.length) {
+      activeSongUid = event.songs[0].uid;
+      selected = { songUid: event.songs[0].uid, idx: 0 };
+      return;
+    }
+    selected = null;
+  }
+
+  function tagFor(slide) {
+    if (!slide) return '';
+    return slide.kind === 'title' ? 'Title' : (slide.label || '');
+  }
+  function slideLabelFor(slide) {
+    return slide.kind === 'title' ? 'Title' : (slide.label || '');
+  }
+
+  // ─── Live deck ───
+  function buildLiveDeck() {
+    const out = [];
+    event.songs.forEach(function (song) {
+      (song.slides || []).forEach(function (slide, idx) {
+        const copy = Object.assign({}, slide, {
+          lines: (slide.lines || []).slice(),
+          songTitle: song.title,
+          songUid: song.uid,
+          songSlideIndex: idx,
+        });
+        out.push(copy);
+      });
+    });
+    return out;
+  }
+  function flatIndexFor(songUid, idx) {
+    let flat = 0;
+    for (let i = 0; i < event.songs.length; i++) {
+      const s = event.songs[i];
+      if (s.uid === songUid) return flat + idx;
+      flat += s.slides.length;
+    }
+    return -1;
+  }
+  function syncLiveDeck() {
+    if (!isOurLive() || !window.LabuPresent || !window.LabuPresent.isActive()) return;
+    const deck = buildLiveDeck();
+    if (!deck.length) {
+      if (typeof window.LabuPresent.end === 'function') window.LabuPresent.end();
+      showToast('Show ended — the event has no slides.');
+      return;
+    }
+    if (typeof window.LabuPresent.setDeck === 'function') window.LabuPresent.setDeck(deck);
+  }
+
+  // ─── DOM ───
+  function buildDom() {
+    root.innerHTML = ''
+      + '<div class="st-app">'
+      +   '<header class="st-top">'
+      +     '<div class="st-top-left">'
+      +       '<button type="button" class="st-ico-btn st-back" data-st-act="back" aria-label="Back" title="Back">' + IC.back + '</button>'
+      +       '<div class="st-brand"><span class="st-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><polygon points="10 8 15 10 10 12"/></svg></span>'
+      +         '<div class="st-brand-copy"><div class="st-kicker">Slide Studio</div>'
+      +         '<input type="text" class="st-event-name" id="stEventName" maxlength="60" aria-label="Event name" placeholder="Event name"></div></div>'
+      +     '</div>'
+      +     '<div class="st-top-right">'
+      +       '<span class="st-pill" id="stScreenPill">1 screen</span>'
+      +       '<button type="button" class="st-btn" id="stSettingsBtn" data-st-act="settings" aria-expanded="false">' + IC.settings + '<span>Style</span></button>'
+      +       '<button type="button" class="st-btn primary" id="stStartBtn" data-st-act="start">Start show</button>'
+      +     '</div>'
+      +   '</header>'
+      +   '<div class="st-body">'
+      +     '<aside class="st-side" aria-label="Songs">'
+      +       '<div class="st-tabs" role="tablist" aria-label="Songs panel">'
+      +         '<button type="button" class="st-tab active" role="tab" aria-selected="true" data-st-tab="event">Event <span class="st-tab-count" id="stEventCount">0</span></button>'
+      +         '<button type="button" class="st-tab" role="tab" aria-selected="false" data-st-tab="add">Add songs</button>'
+      +       '</div>'
+      +       '<div class="st-panel" id="stEventPanel"></div>'
+      +       '<div class="st-panel" id="stAddPanel" hidden>'
+      +         '<div class="st-search-wrap"><input type="search" id="stSearch" class="st-search" placeholder="Search title, number, lyrics…" autocomplete="off" aria-label="Search songs to add"></div>'
+      +         '<div class="st-search-meta" id="stSearchMeta"></div>'
+      +         '<div class="st-results" id="stResults"></div>'
+      +       '</div>'
+      +     '</aside>'
+      +     '<main class="st-main" id="stMain">'
+      +       '<section class="st-live" aria-label="Preview">'
+      +         '<div class="st-previews">'
+      +           '<div class="st-preview st-preview-cur"><div class="st-pv-head"><span id="stCurLabel">Preview</span><span class="st-pv-tag" id="stCurTag"></span></div><div class="st-frame" id="stCurFrame"></div></div>'
+      +           '<div class="st-preview st-preview-next"><div class="st-pv-head"><span>Up next</span><span class="st-pv-tag" id="stNextTag"></span></div><div class="st-frame" id="stNextFrame"></div></div>'
+      +         '</div>'
+      +         '<div class="st-livebar" role="group" aria-label="Show controls">'
+      +           '<div class="st-lb-group">'
+      +             '<button type="button" class="st-btn" id="stPrev" data-st-act="live-prev" aria-label="Previous slide" title="Previous slide (←)">← Prev</button>'
+      +             '<button type="button" class="st-btn primary" id="stPlay" data-st-act="live-toggle" title="Auto-advance (A)">Start auto</button>'
+      +             '<button type="button" class="st-btn" id="stNext" data-st-act="live-next" aria-label="Next slide" title="Next slide (→ or Space)">Next →</button>'
+      +           '</div>'
+      +           '<div class="st-lb-group">'
+      +             '<button type="button" class="st-btn" id="stBlank" data-st-act="live-blank" title="Blank screen (B)">Blank</button>'
+      +             '<span class="st-counter" id="stCounter">0 / 0</span>'
+      +             '<span class="st-auto-status" id="stAutoStatus">Preview — ready to present</span>'
+      +           '</div>'
+      +           '<div class="st-progress" aria-hidden="true"><span class="st-progress-fill" id="stProgressFill"></span></div>'
+      +         '</div>'
+      +       '</section>'
+      +       '<section class="st-slides-wrap" aria-label="All slides">'
+      +         '<div class="st-sec-head"><h2>Slides</h2><span class="st-sec-hint" id="stSecHint">Click a slide to preview it. Drag a slide to move it in this song.</span></div>'
+      +         '<div id="stSlideSections"></div>'
+      +       '</section>'
+      +     '</main>'
+      +   '</div>'
+      +   '<div class="st-drawer-backdrop" id="stDrawerBackdrop" data-st-act="close-settings"></div>'
+      +   '<aside class="st-drawer" id="stDrawer" aria-label="Slide style">'
+      +     '<div class="st-drawer-head"><h2>Slide style</h2><button type="button" class="st-ico-btn" data-st-act="close-settings" aria-label="Close style">' + IC.close + '</button></div>'
+      +     '<div class="st-drawer-body" id="stSettingsHost"></div>'
+      +   '</aside>'
+      +   '<div class="st-toast" id="stToast" role="status" aria-live="polite"></div>'
+      +   '<div class="st-editor-backdrop" id="stEditorBackdrop" hidden></div>'
+      +   '<div class="st-editor" id="stEditor" role="dialog" aria-modal="true" aria-labelledby="stEdHeading" hidden>'
+      +     '<div class="st-editor-head"><h2 id="stEdHeading">Edit slide</h2><button type="button" class="st-ico-btn" data-st-act="close-editor" aria-label="Close editor">' + IC.close + '</button></div>'
+      +     '<div class="st-editor-body">'
+      +       '<div class="st-ed-preview"><div class="st-frame" id="stEdPreview"></div></div>'
+      +       '<label class="st-field"><span>Slide type</span><select id="stEdType">'
+      +         '<option value="title">Title slide</option>'
+      +         '<option value="v">Verse</option>'
+      +         '<option value="c">Chorus</option>'
+      +         '<option value="b">Bridge</option>'
+      +         '<option value="pc">Pre-Chorus</option>'
+      +         '<option value="p">Reference</option>'
+      +       '</select></label>'
+      +       '<label class="st-field" id="stEdVerseRow"><span>Verse number</span><input type="number" id="stEdNum" min="1" max="99" step="1"></label>'
+      +       '<label class="st-field" id="stEdLabelRow"><span>Label</span><input type="text" id="stEdLabel" maxlength="40" placeholder="Chorus"></label>'
+      +       '<label class="st-field" id="stEdTitleRow"><span>Song name</span><input type="text" id="stEdTitleInput" maxlength="120"></label>'
+      +       '<label class="st-field" id="stEdSubRow"><span>Songbook / number line</span><input type="text" id="stEdSubInput" maxlength="120"></label>'
+      +       '<label class="st-field" id="stEdLinesRow"><span>Lyrics (one line per row)</span><textarea id="stEdLines" rows="7" spellcheck="true"></textarea></label>'
+      +     '</div>'
+      +     '<div class="st-editor-foot">'
+      +       '<button type="button" class="st-btn danger" id="stEdDelete" data-st-act="editor-delete">Delete slide</button>'
+      +       '<span class="st-spacer"></span>'
+      +       '<button type="button" class="st-btn" data-st-act="close-editor">Cancel</button>'
+      +       '<button type="button" class="st-btn primary" data-st-act="editor-save">Save slide</button>'
+      +     '</div>'
+      +   '</div>'
+      + '</div>';
+
+    el.eventName = document.getElementById('stEventName');
+    el.pill = document.getElementById('stScreenPill');
+    el.settingsBtn = document.getElementById('stSettingsBtn');
+    el.startBtn = document.getElementById('stStartBtn');
+    el.eventCount = document.getElementById('stEventCount');
+    el.eventPanel = document.getElementById('stEventPanel');
+    el.addPanel = document.getElementById('stAddPanel');
+    el.search = document.getElementById('stSearch');
+    el.searchMeta = document.getElementById('stSearchMeta');
+    el.results = document.getElementById('stResults');
+    el.main = document.getElementById('stMain');
+    el.curCard = document.querySelector('.st-preview-cur');
+    el.secHint = document.getElementById('stSecHint');
+    el.curFrame = document.getElementById('stCurFrame');
+    el.nextFrame = document.getElementById('stNextFrame');
+    el.curTag = document.getElementById('stCurTag');
+    el.nextTag = document.getElementById('stNextTag');
+    el.curLabel = document.getElementById('stCurLabel');
+    el.prev = document.getElementById('stPrev');
+    el.next = document.getElementById('stNext');
+    el.play = document.getElementById('stPlay');
+    el.blank = document.getElementById('stBlank');
+    el.counter = document.getElementById('stCounter');
+    el.autoStatus = document.getElementById('stAutoStatus');
+    el.progressFill = document.getElementById('stProgressFill');
+    el.slideSections = document.getElementById('stSlideSections');
+    el.drawer = document.getElementById('stDrawer');
+    el.drawerBackdrop = document.getElementById('stDrawerBackdrop');
+    el.settingsHost = document.getElementById('stSettingsHost');
+    el.toast = document.getElementById('stToast');
+    el.editor = document.getElementById('stEditor');
+    el.editorBackdrop = document.getElementById('stEditorBackdrop');
+    el.edPreview = document.getElementById('stEdPreview');
+    el.edType = document.getElementById('stEdType');
+    el.edVerseRow = document.getElementById('stEdVerseRow');
+    el.edLabelRow = document.getElementById('stEdLabelRow');
+    el.edTitleRow = document.getElementById('stEdTitleRow');
+    el.edSubRow = document.getElementById('stEdSubRow');
+    el.edLinesRow = document.getElementById('stEdLinesRow');
+    el.edNum = document.getElementById('stEdNum');
+    el.edLabel = document.getElementById('stEdLabel');
+    el.edTitleInput = document.getElementById('stEdTitleInput');
+    el.edSubInput = document.getElementById('stEdSubInput');
+    el.edLines = document.getElementById('stEdLines');
+    el.edDelete = document.getElementById('stEdDelete');
+    el.edHeading = document.getElementById('stEdHeading');
+
+    el.settingsHost.innerHTML = Core.settingsHTML(settings);
+    Core.bindSettings(el.settingsHost, {
+      onPatch: applySettingsPatch,
+      onTheme: applyTheme,
+      onReset: resetSettings,
+    });
+
+    // Delegated clicks inside the studio.
+    root.addEventListener('click', function (e) {
+      if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; e.preventDefault(); e.stopPropagation(); return; }
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const tabBtn = t.closest('[data-st-tab]');
+      if (tabBtn) { switchTab(tabBtn.dataset.stTab); return; }
+      const actEl = t.closest('[data-st-act]');
+      if (actEl) {
+        if (el.editor.contains(actEl)) handleEditorAct(actEl);
+        else handleAct(actEl);
+        return;
+      }
+      const thumbBtn = t.closest('[data-st-slide]');
+      if (thumbBtn) { selectSlide(thumbBtn.dataset.song, Number(thumbBtn.dataset.idx)); return; }
+    });
+
+    root.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (!el.editor.hidden) { e.preventDefault(); closeEditor(); return; }
+      if (settingsOpen) { e.preventDefault(); closeSettings(); return; }
+    });
+    root.addEventListener('keydown', function (e) {
+      const handle = e.target && e.target.closest ? e.target.closest('[data-st-drag-handle]') : null;
+      if (handle && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const songUid = handle.dataset.song;
+        const idx = Number(handle.dataset.idx);
+        const to = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? idx - 1 : idx + 1;
+        moveSlideTo(songUid, idx, to);
+        focusDragHandle(songUid, to);
+        return;
+      }
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const thumbBtn = e.target && e.target.closest ? e.target.closest('[data-st-slide]') : null;
+      if (thumbBtn) {
+        e.preventDefault();
+        selectSlide(thumbBtn.dataset.song, Number(thumbBtn.dataset.idx));
+      }
+    });
+
+    root.addEventListener('pointerdown', onThumbPointerDown);
+    window.addEventListener('pointermove', onThumbPointerMove);
+    window.addEventListener('pointerup', onThumbPointerUp);
+    window.addEventListener('pointercancel', onThumbPointerCancel);
+
+    el.eventName.addEventListener('input', function () {
+      event.name = el.eventName.value;
+      saveEvent();
+    });
+
+    el.search.addEventListener('input', function () {
+      searchQuery = el.search.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderSearchResults, 100);
+    });
+
+    // Editor fields update the small preview live.
+    [el.edType, el.edNum, el.edLabel, el.edTitleInput, el.edSubInput, el.edLines].forEach(function (input) {
+      input.addEventListener('input', onEditorFieldChange);
+      input.addEventListener('change', onEditorFieldChange);
+    });
+
+    built = true;
+  }
+
+  function showToast(msg) {
+    if (!el.toast) return;
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(function () { el.toast.classList.remove('show'); }, 2600);
+  }
+
+  // ─── Sidebar: event list + search ───
+  function switchTab(tab) {
+    sideTab = tab === 'add' ? 'add' : 'event';
+    root.querySelectorAll('[data-st-tab]').forEach(function (btn) {
+      const on = btn.dataset.stTab === sideTab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    el.eventPanel.hidden = sideTab !== 'event';
+    el.addPanel.hidden = sideTab !== 'add';
+    if (sideTab === 'add') {
+      renderSearchResults();
+      setTimeout(function () { try { el.search.focus(); } catch (e) {} }, 30);
+    }
+  }
+
+  function renderEventList() {
+    el.eventCount.textContent = String(event.songs.length);
+    if (!event.songs.length) {
+      el.eventPanel.innerHTML = '<div class="st-empty"><strong>No songs yet</strong><span>Search the songbook and add the songs for this event.</span>'
+        + '<button type="button" class="st-btn primary" data-st-tab="add">Add songs</button></div>';
+      return;
+    }
+    const liveSlide = isOurLive() && live.slides && live.slides.length ? live.slides[live.index] : null;
+    const liveSongUid = liveSlide && liveSlide.songUid ? liveSlide.songUid : null;
+    el.eventPanel.innerHTML = event.songs.map(function (song, i) {
+      const on = song.uid === activeSongUid;
+      const count = song.slides.length;
+      const playing = !!liveSongUid && song.uid === liveSongUid;
+      return '<div class="st-song-row' + (on ? ' active' : '') + (playing ? ' is-live' : '') + '" data-st-song-row="' + esc(song.uid) + '">'
+        + '<button type="button" class="st-song-main" data-st-act="select-song" data-song="' + esc(song.uid) + '" title="Show this song\'s slides">'
+        + '<span class="st-song-num">' + (i + 1) + '</span>'
+        + '<span class="st-song-copy"><span class="st-song-title">' + esc(song.title) + '</span>'
+        + '<span class="st-song-meta">' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span></span>'
+        + '</button>'
+        + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-song="' + esc(song.uid) + '" aria-label="Remove ' + esc(song.title) + ' from the event" title="Remove song">' + IC.trash + '</button>'
+        + '</div>';
+    }).join('');
+  }
+
+  function songSearchResults() {
+    if (typeof SONGS === 'undefined' || !SONGS) return [];
+    const keys = (typeof enabledBookKeys === 'function' ? enabledBookKeys() : Object.keys(SONGS)).filter(function (k) {
+      return SONGS[k] && Array.isArray(SONGS[k].songs);
+    });
+    const raw = String(searchQuery || '').trim();
+    const norm = typeof normText === 'function' ? normText : function (s) { return String(s || '').toLowerCase(); };
+    const nq = norm(raw);
+    const out = [];
+    const lyricHits = [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (let ki = 0; ki < keys.length; ki++) {
+        const k = keys[ki];
+        const list = SONGS[k].songs;
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          if (!nq) continue;
+          const hay = s._l != null ? s._l : norm((s.title || '') + ' ' + (s.author || '') + ' ' + (s.key || '') + ' ' + (s.number || ''));
+          const inMeta = hay.indexOf(nq) >= 0;
+          if (pass === 0) {
+            if (inMeta) {
+              out.push({ song: s, key: k });
+              if (out.length >= 40) return out;
+            }
+          } else if (!inMeta && s._ll && s._ll.length && s._ll.some(function (t) { return t.indexOf(nq) >= 0; })) {
+            lyricHits.push({ song: s, key: k });
+            if (out.length + lyricHits.length >= 40) break;
+          }
+        }
+        if (pass === 1 && out.length + lyricHits.length >= 40) break;
+      }
+    }
+    return out.concat(lyricHits).slice(0, 40);
+  }
+
+  function inEvent(songId) {
+    return event.songs.some(function (s) { return s.songId === songId; });
+  }
+
+  function renderSearchResults() {
+    if (!el.results) return;
+    if (sideTab !== 'add') return;
+    if (typeof songsReady !== 'undefined' && !songsReady) {
+      el.searchMeta.textContent = 'Loading songs…';
+      el.results.innerHTML = '';
+      return;
+    }
+    const q = String(searchQuery || '').trim();
+    if (!q) {
+      el.searchMeta.textContent = '';
+      el.results.innerHTML = '<div class="st-empty"><strong>Find songs to add</strong><span>Type a song title, number or a lyric line. Tap Add to put the song in this event.</span></div>';
+      return;
+    }
+    const results = songSearchResults();
+    el.searchMeta.textContent = results.length ? (results.length === 40 ? 'First 40 matches' : results.length + ' match' + (results.length === 1 ? '' : 'es')) : 'No matches';
+    if (!results.length) {
+      el.results.innerHTML = '<div class="st-empty"><strong>No songs found</strong><span>Try a different word, song number or title.</span></div>';
+      return;
+    }
+    el.results.innerHTML = results.map(function (r) {
+      const s = r.song;
+      const book = typeof bookName === 'function' ? bookName(r.key) : r.key;
+      const added = inEvent(s.id);
+      return '<div class="st-result">'
+        + '<div class="st-result-copy"><span class="st-result-title">' + esc(s.title || 'Untitled') + '</span>'
+        + '<span class="st-result-meta">' + esc(book) + (s.number ? ' · No. ' + esc(s.number) : '') + (added ? ' · In event' : '') + '</span></div>'
+        + '<button type="button" class="st-add-btn" data-st-act="add-song" data-song-id="' + esc(s.id) + '"' + (added ? ' disabled' : '') + '>' + (added ? 'Added' : '+ Add') + '</button>'
+        + '</div>';
+    }).join('');
+  }
+
+  function addSongById(songId) {
+    if (typeof SONG_BY_ID === 'undefined') return;
+    const entry = SONG_BY_ID[songId];
+    if (!entry) return;
+    const song = entry.song;
+    const bookLabel = (typeof bookName === 'function' ? bookName(entry.key) : entry.catName) || '';
+    let slides = [];
+    try { slides = Core.buildSlides(song, bookLabel); } catch (e) { slides = []; }
+    slides = slides.map(function (s) {
+      const copy = normalizeSlide(s);
+      copy.uid = uid();
+      return copy;
+    });
+    if (!slides.length) { showToast('This song has no lyrics to show.'); return; }
+    const item = {
+      uid: uid(),
+      songId: song.id,
+      title: song.title || 'Untitled',
+      bookLabel: bookLabel,
+      slides: slides,
+    };
+    event.songs.push(item);
+    activeSongUid = item.uid;
+    selected = { songUid: item.uid, idx: 0 };
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+    renderSearchResults();
+    showToast('Added “' + item.title + '”');
+    setTimeout(scrollSlidesTop, 40);
+  }
+
+  function selectSong(songUid) {
+    const song = findSong(songUid);
+    if (!song) return;
+    const keepFocus = !!(el.eventPanel && document.activeElement && el.eventPanel.contains(document.activeElement) && document.activeElement.classList.contains('st-song-main'));
+    activeSongUid = songUid;
+    selected = { songUid: songUid, idx: 0 };
+    renderSections();
+    renderPreviews();
+    renderEventList();
+    updateThumbStates();
+    scrollSlidesTop();
+    if (keepFocus) {
+      const btn = el.eventPanel.querySelector('.st-song-row.active .st-song-main');
+      if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
+    }
+  }
+
+  function selectSlide(songUid, idx) {
+    const song = findSong(songUid);
+    if (!song || !song.slides[idx]) return;
+    selected = { songUid: songUid, idx: idx };
+    activeSongUid = songUid;
+    if (isOurLive()) {
+      const flat = flatIndexFor(songUid, idx);
+      if (flat >= 0) send({ cmd: 'goto', index: flat });
+    }
+    renderPreviews();
+    updateThumbStates();
+  }
+
+  function scrollSlidesTop() {
+    if (el.slideSections) el.slideSections.scrollTop = 0;
+  }
+
+  // ─── Slide sections (only the selected song) ───
+  function renderSections() {
+    if (!el.slideSections) return;
+    if (!event.songs.length) {
+      el.slideSections.innerHTML = '<div class="st-empty st-empty-wide"><strong>Your event is empty</strong><span>Add songs from the left. Each song becomes a set of slides you can preview, drag to reorder and edit before you present.</span>'
+        + '<button type="button" class="st-btn primary" data-st-tab="add">Add songs</button></div>';
+      return;
+    }
+    let song = findSong(activeSongUid);
+    if (!song) { song = event.songs[0]; activeSongUid = song.uid; }
+    const si = findSongIndex(song.uid);
+    const count = song.slides.length;
+    const offset = flatIndexFor(song.uid, 0);
+    let html = '<section class="st-song-sec" data-st-sec="' + esc(song.uid) + '">'
+      + '<header class="st-song-head">'
+      + '<div class="st-song-head-copy"><span class="st-song-head-num">' + (si + 1) + '</span><div class="st-song-head-text">'
+      + '<h3>' + esc(song.title) + '</h3>'
+      + '<span>' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span>'
+      + '</div></div>'
+      + '<div class="st-song-head-acts">'
+      + '<button type="button" class="st-ico-btn" data-st-act="song-up" data-song="' + esc(song.uid) + '" aria-label="Move song up" title="Move song up"' + (si === 0 ? ' disabled' : '') + '>↑</button>'
+      + '<button type="button" class="st-ico-btn" data-st-act="song-down" data-song="' + esc(song.uid) + '" aria-label="Move song down" title="Move song down"' + (si === event.songs.length - 1 ? ' disabled' : '') + '>↓</button>'
+      + '<button type="button" class="st-btn st-btn-sm" data-st-act="add-slide" data-song="' + esc(song.uid) + '">' + IC.plus + '<span>Slide</span></button>'
+      + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-song="' + esc(song.uid) + '" aria-label="Remove song from event" title="Remove song">' + IC.trash + '</button>'
+      + '</div></header>'
+      + '<div class="st-thumbs">';
+    song.slides.forEach(function (slide, idx) {
+      const flat = offset + idx;
+      html += '<div class="st-thumb" data-song="' + esc(song.uid) + '" data-idx="' + idx + '">'
+        + '<button type="button" class="st-thumb-main" data-st-slide data-song="' + esc(song.uid) + '" data-idx="' + idx + '" data-flat="' + flat + '" title="' + (isOurLive() ? 'Click to show this slide live' : 'Click to preview this slide') + '">'
+        + '<span class="st-thumb-frame" data-song="' + esc(song.uid) + '" data-idx="' + idx + '">' + Core.slideHTML(slide) + '</span>'
+        + '</button>'
+        + '<div class="st-thumb-meta"><span class="st-thumb-num">' + (idx + 1) + '</span><span class="st-thumb-label">' + esc(tagFor(slide)) + '</span>'
+        + '<button type="button" class="st-drag-handle" data-st-drag-handle data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Reorder slide ' + (idx + 1) + '. Drag it or use the arrow keys." title="Drag to reorder">' + IC.grip + '</button></div>'
+        + '<div class="st-thumb-acts">'
+        + '<button type="button" class="st-ico-btn" data-st-act="slide-edit" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Edit slide" title="Edit slide">' + IC.pen + '</button>'
+        + '<button type="button" class="st-ico-btn danger" data-st-act="slide-remove" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Remove slide" title="Remove slide">' + IC.trash + '</button>'
+        + '</div></div>';
+    });
+    html += '</div></section>';
+    el.slideSections.innerHTML = html;
+    fitThumbs();
+    updateThumbStates();
+  }
+
+  function fitThumbs() {
+    if (!el.slideSections) return;
+    const frames = el.slideSections.querySelectorAll('.st-thumb-frame');
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i];
+      const song = findSong(frame.dataset.song);
+      const slide = song && song.slides[Number(frame.dataset.idx)];
+      if (!slide) continue;
+      Core.applySlideVars(frame, settings);
+      const sEl = frame.querySelector('.pres-slide');
+      if (sEl) {
+        const fit = Core.fitFactor(slide, settings, { w: frame.clientWidth, h: frame.clientHeight });
+        sEl.style.setProperty('--pres-fit', String(fit));
+      }
+    }
+  }
+
+  function updateThumbStates() {
+    if (!el.slideSections) return;
+    const ourLive = isOurLive();
+    const liveSlide = ourLive && live.slides && live.slides.length ? live.slides[live.index] : null;
+    const liveSongUid = liveSlide && liveSlide.songUid ? liveSlide.songUid : null;
+    el.slideSections.querySelectorAll('.st-thumb').forEach(function (thumb) {
+      const main = thumb.querySelector('.st-thumb-main');
+      if (!main) return;
+      const isSel = !!selected && main.dataset.song === selected.songUid && Number(main.dataset.idx) === selected.idx;
+      const isLiveThumb = ourLive && Number(main.dataset.flat) === live.index;
+      thumb.classList.toggle('selected', isSel);
+      thumb.classList.toggle('live', isLiveThumb);
+      main.setAttribute('aria-current', isLiveThumb ? 'true' : (isSel ? 'true' : 'false'));
+      main.title = ourLive ? 'Click to show this slide live' : 'Click to preview this slide';
+    });
+    if (el.eventPanel) {
+      el.eventPanel.querySelectorAll('.st-song-row').forEach(function (row) {
+        row.classList.toggle('is-live', !!liveSongUid && row.dataset.stSongRow === liveSongUid);
+      });
+    }
+  }
+
+  // ─── Previews + live bar ───
+  function renderFrame(frame, slide, emptyText) {
+    if (!frame) return;
+    Core.applySlideVars(frame, settings);
+    if (!slide) {
+      frame.classList.add('st-frame-empty');
+      frame.innerHTML = '<div class="st-frame-empty-text">' + esc(emptyText || '') + '</div>';
+      return;
+    }
+    frame.classList.remove('st-frame-empty');
+    frame.innerHTML = Core.slideHTML(slide);
+    const sEl = frame.querySelector('.pres-slide');
+    if (sEl) {
+      const fit = Core.fitFactor(slide, settings, { w: frame.clientWidth, h: frame.clientHeight });
+      sEl.style.setProperty('--pres-fit', String(fit));
+    }
+  }
+
+  function previewPair() {
+    if (isLive() && live.slides && live.slides.length) {
+      const cur = live.slides[live.index] || null;
+      const next = live.slides[live.index + 1] || null;
+      return { cur: cur, next: next, live: true };
+    }
+    const deck = buildLiveDeck();
+    let flat = -1;
+    if (selected) flat = flatIndexFor(selected.songUid, selected.idx);
+    if (flat < 0 && activeSongUid) flat = flatIndexFor(activeSongUid, 0);
+    if (flat < 0) flat = 0;
+    return { cur: deck[flat] || null, next: deck[flat + 1] || null, live: false, flat: flat, total: deck.length };
+  }
+
+  function renderPreviews() {
+    if (!el.curFrame) return;
+    const pair = previewPair();
+    const blanked = !!pair.live && !!live.blackout;
+    if (el.curCard) {
+      el.curCard.classList.toggle('is-live', !!pair.live);
+      el.curCard.classList.toggle('is-blank', blanked);
+    }
+    el.curFrame.dataset.blank = blanked ? 'Screen is blank' : '';
+    if (pair.live) {
+      const curSong = pair.cur && pair.cur.songTitle ? pair.cur.songTitle : '';
+      const nextSong = pair.next && pair.next.songTitle ? pair.next.songTitle : '';
+      el.curLabel.textContent = blanked ? 'Screen blank' : 'Live slide';
+      el.curTag.textContent = (curSong ? curSong + ' · ' : '') + tagFor(pair.cur) + (live.external ? ' · second screen' : '');
+      el.nextTag.textContent = pair.next ? (nextSong && nextSong !== curSong ? nextSong + ' · ' : '') + tagFor(pair.next) : 'End of show';
+      renderFrame(el.curFrame, pair.cur, 'Waiting for slide…');
+      renderFrame(el.nextFrame, pair.next, 'End of show');
+    } else {
+      el.curLabel.textContent = 'Preview';
+      el.curTag.textContent = pair.cur ? tagFor(pair.cur) : '';
+      el.nextTag.textContent = pair.next ? tagFor(pair.next) : (pair.cur ? 'End of event' : '');
+      renderFrame(el.curFrame, pair.cur, event.songs.length ? 'Select a slide to preview' : 'Add a song to start');
+      renderFrame(el.nextFrame, pair.next, '');
+    }
+    if (el.secHint) el.secHint.textContent = pair.live
+      ? 'Click a slide to show it live. Keys: ← → slides, A auto, B blank, Esc end.'
+      : 'Click a slide to preview it. Drag a slide to move it in this song.';
+    updateLiveBar();
+  }
+
+  function updateLiveBar() {
+    if (!el.counter) return;
+    const on = isLive();
+    const ls = on ? live.settings : settings;
+    el.prev.disabled = !on || live.index <= 0;
+    el.next.disabled = !on || (live.index >= live.total - 1 && !(ls && ls.loop));
+    el.play.disabled = !on || live.total <= 1;
+    el.blank.disabled = !on;
+    const autoOn = on && !!(ls && ls.autoAdvance) && !!live.playing;
+    el.play.textContent = autoOn ? 'Pause auto' : 'Start auto';
+    el.play.classList.toggle('active', autoOn);
+    el.blank.classList.toggle('active', on && !!live.blackout);
+    el.blank.textContent = on && live.blackout ? 'Unblank' : 'Blank';
+
+    if (on) {
+      el.counter.textContent = (live.index + 1) + ' / ' + live.total;
+    } else {
+      const pair = previewPair();
+      el.counter.textContent = (pair.total ? (pair.flat + 1) : 0) + ' / ' + (pair.total || 0);
+    }
+    let status;
+    if (!on) status = event.songs.length ? 'Preview — ready to present' : 'Add a song to begin';
+    else if (!ls || !ls.autoAdvance) status = 'Auto-advance off';
+    else if (live.blackout) status = 'Blank screen';
+    else if (live.playing) {
+      const rem = liveTick ? Math.max(0, liveTick.remainingMs) : Math.max(0, ls.interval * 1000);
+      status = 'Next in ' + Math.max(0, Math.ceil(rem / 1000)) + 's';
+    } else status = (live.index >= live.total - 1 && !(ls && ls.loop)) ? 'End of show' : 'Paused';
+    el.autoStatus.textContent = status;
+    el.autoStatus.classList.toggle('is-paused', !on || !live.playing);
+    const prog = on && liveTick ? liveTick.progress : 0;
+    el.progressFill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, Number(prog) || 0)) + ')';
+  }
+
+  function updateHeader() {
+    if (!el.startBtn) return;
+    const ourLive = isOurLive();
+    if (ourLive) {
+      el.startBtn.textContent = 'End show';
+      el.startBtn.classList.remove('primary');
+      el.startBtn.classList.add('danger');
+    } else {
+      el.startBtn.textContent = 'Start show';
+      el.startBtn.classList.remove('danger');
+      el.startBtn.classList.add('primary');
+    }
+    el.startBtn.disabled = !event.songs.length && !ourLive;
+
+    let pill, cls;
+    if (live && live.external) { pill = 'Projector: second screen'; cls = 'live ext'; }
+    else if (ourLive) { pill = 'Live on this screen'; cls = 'live'; }
+    else if (live) { pill = 'Show running'; cls = 'live'; }
+    else if (window.screen && window.screen.isExtended) { pill = 'Second screen detected'; cls = 'ext'; }
+    else { pill = '1 screen'; cls = ''; }
+    el.pill.textContent = pill;
+    el.pill.className = 'st-pill' + (cls ? ' ' + cls : '');
+    el.pill.title = live && live.external ? 'Slides are sent to the projector on the second screen. This screen keeps the presenter view.' : 'The show goes to a second screen when the browser allows it.';
+  }
+
+  function renderAll() {
+    if (!built) return;
+    ensureSelection();
+    if (document.activeElement !== el.eventName && el.eventName.value !== event.name) el.eventName.value = event.name;
+    renderEventList();
+    if (sideTab === 'add') renderSearchResults();
+    renderSections();
+    renderPreviews();
+    updateHeader();
+    if (settingsOpen) Core.applySettingsForm(el.settingsHost, settings);
+  }
+
+  // ─── Live state from the presentation bus ───
+  function onBusMessage(msg) {
+    if (!msg) return;
+    if (msg.type === 'toast') {
+      if (fromThisWindow(msg) && typeof msg.text === 'string') showToast(msg.text);
+      return;
+    }
+    if (msg.type !== 'state' && msg.type !== 'tick' && msg.type !== 'ended' && msg.type !== 'inactive') return;
+    if (!fromThisWindow(msg)) return;
+    if (msg.type === 'state' && msg.state) {
+      const prev = live;
+      const prevTick = liveTick;
+      live = msg.state;
+      const sameSlide = prev && prev.index === live.index && prev.playing === live.playing && !!live.blackout === !!prev.blackout && prev.settings && live.settings && prev.settings.interval === live.settings.interval;
+      if (!sameSlide) liveTick = null;
+      else liveTick = prevTick;
+      if (isOurLive() && live.settings) {
+        const clean = Core.sanitize(live.settings);
+        if (JSON.stringify(clean) !== JSON.stringify(settings)) {
+          settings = clean;
+          if (settingsOpen) Core.applySettingsForm(el.settingsHost, settings);
+          fitThumbs();
+        }
+      }
+      // Keep the selected thumb on the live slide when the presenters moves
+      // through the song that is already on screen. Browsing another song keeps its own selection.
+      const curSlide = live.slides && live.slides.length ? live.slides[live.index] : null;
+      if (curSlide && selected && curSlide.songUid === selected.songUid && selected.idx !== curSlide.songSlideIndex) {
+        selected = { songUid: curSlide.songUid, idx: curSlide.songSlideIndex };
+      }
+      if (!built) return;
+      renderPreviews();
+      updateHeader();
+      updateThumbStates();
+    } else if (msg.type === 'tick') {
+      liveTick = msg;
+      if (built && isLive()) updateLiveBar();
+    } else if (msg.type === 'ended' || msg.type === 'inactive') {
+      live = null;
+      liveTick = null;
+      if (!built) return;
+      renderPreviews();
+      updateHeader();
+      updateThumbStates();
+    }
+  }
+
+  function send(cmd) {
+    if (bus) bus.post(Object.assign({ type: 'cmd' }, cmd));
+  }
+
+  // ─── Actions ───
+  function handleAct(actEl) {
+    const act = actEl.dataset.stAct;
+    const songUid = actEl.dataset.song;
+    const idx = Number(actEl.dataset.idx);
+    switch (act) {
+      case 'back':
+        closeSettings();
+        closeEditor();
+        if (history.state && history.state.view === 'studio') history.back();
+        else if (typeof window.goHome === 'function') window.goHome();
+        break;
+      case 'settings': openSettings(); break;
+      case 'close-settings': closeSettings(); break;
+      case 'start':
+        if (isOurLive()) endShow(); else startShow();
+        break;
+      case 'song-up': moveSong(songUid, -1); break;
+      case 'song-down': moveSong(songUid, 1); break;
+      case 'song-remove': removeSong(songUid); break;
+      case 'add-slide': openEditor(songUid, -1); break;
+      case 'slide-edit': openEditor(songUid, idx); break;
+      case 'slide-remove': removeSlide(songUid, idx); break;
+      case 'select-song': selectSong(songUid); break;
+      case 'add-song': addSongById(actEl.dataset.songId); break;
+      case 'live-prev': send({ cmd: 'prev' }); break;
+      case 'live-next': send({ cmd: 'next' }); break;
+      case 'live-toggle': send({ cmd: 'togglePlay' }); break;
+      case 'live-blank': send({ cmd: 'toggleBlackout' }); break;
+    }
+  }
+
+  function startShow() {
+    if (!event.songs.length) { showToast('Add a song first.'); return; }
+    if (!window.LabuPresent || typeof window.LabuPresent.startDeck !== 'function') {
+      showToast('Presentation is not available on this device.');
+      return;
+    }
+    const deck = buildLiveDeck();
+    if (!deck.length) { showToast('Add a slide first.'); return; }
+    ensureSelection();
+    let start = 0;
+    if (selected) {
+      const f = flatIndexFor(selected.songUid, selected.idx);
+      if (f >= 0) start = f;
+    }
+    const songs = event.songs.length;
+    scrollSlidesTop();
+    window.LabuPresent.startDeck(deck, {
+      title: (event.name || 'Slide Studio').trim() || 'Slide Studio',
+      subtitle: songs + ' song' + (songs === 1 ? '' : 's') + ' · ' + deck.length + ' slide' + (deck.length === 1 ? '' : 's'),
+      host: 'studio',
+      songId: 'studio',
+      index: start,
+    });
+  }
+
+  function endShow() {
+    if (window.LabuPresent && typeof window.LabuPresent.end === 'function') window.LabuPresent.end();
+  }
+
+  function moveSong(songUid, dir) {
+    const i = findSongIndex(songUid);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= event.songs.length) return;
+    const tmp = event.songs[i];
+    event.songs[i] = event.songs[j];
+    event.songs[j] = tmp;
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+  }
+
+  function removeSong(songUid) {
+    const i = findSongIndex(songUid);
+    if (i < 0) return;
+    const name = event.songs[i].title;
+    event.songs.splice(i, 1);
+    if (activeSongUid === songUid) activeSongUid = event.songs[i] ? event.songs[i].uid : (event.songs[0] ? event.songs[0].uid : null);
+    ensureSelection();
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+    showToast('Removed “' + name + '”');
+  }
+
+  function moveSlideTo(songUid, from, to) {
+    const song = findSong(songUid);
+    if (!song) return;
+    if (from < 0 || from >= song.slides.length) return;
+    to = Math.max(0, Math.min(song.slides.length - 1, to));
+    if (from === to) return;
+    const item = song.slides.splice(from, 1)[0];
+    song.slides.splice(to, 0, item);
+    if (selected && selected.songUid === songUid) {
+      if (selected.idx === from) selected.idx = to;
+      else if (from < selected.idx && to >= selected.idx) selected.idx--;
+      else if (from > selected.idx && to <= selected.idx) selected.idx++;
+    }
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+  }
+
+  function focusDragHandle(songUid, idx) {
+    setTimeout(function () {
+      if (!el.slideSections) return;
+      const btn = el.slideSections.querySelector('[data-st-drag-handle][data-song="' + songUid + '"][data-idx="' + idx + '"]');
+      if (btn) { try { btn.focus(); } catch (e) {} }
+    }, 20);
+  }
+
+  // ─── Drag to reorder slides ───
+  function onThumbPointerDown(e) {
+    if (drag) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const t = e.target;
+    if (!t || !t.closest || !el.slideSections || !el.slideSections.contains(t)) return;
+    if (t.closest('.st-ico-btn')) return;
+    const handle = t.closest('[data-st-drag-handle]');
+    const thumb = t.closest('.st-thumb');
+    if (!thumb) return;
+    // On touch and pen only the drag handle starts a drag, so the list still scrolls.
+    if (!handle && e.pointerType !== 'mouse') return;
+    const songUid = thumb.dataset.song;
+    const fromIdx = Number(thumb.dataset.idx);
+    if (!songUid || !isFinite(fromIdx)) return;
+    const rect = thumb.getBoundingClientRect();
+    drag = {
+      pointerId: e.pointerId,
+      songUid: songUid,
+      fromIdx: fromIdx,
+      thumb: thumb,
+      startX: e.clientX,
+      startY: e.clientY,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      active: false,
+      ghost: null,
+      marker: null,
+      grid: null,
+    };
+    if (handle) e.preventDefault();
+  }
+
+  function clearDropIndicator() {
+    const d = drag;
+    if (!d || !d.grid) return;
+    d.grid.querySelectorAll('.drop-before, .drop-after').forEach(function (b) {
+      b.classList.remove('drop-before', 'drop-after');
+    });
+  }
+
+  function beginThumbDrag(e) {
+    const d = drag;
+    if (!d) return;
+    d.active = true;
+    suppressClickUntil = Date.now() + 400;
+    document.body.classList.add('st-dragging');
+    const grid = d.thumb.parentNode;
+    d.grid = grid;
+    const ghost = d.thumb.cloneNode(true);
+    ghost.classList.remove('is-dragging', 'selected', 'live');
+    ghost.classList.add('st-drag-ghost');
+    ghost.removeAttribute('data-st-slide');
+    ghost.querySelectorAll('[data-st-act], [data-st-drag-handle], [data-st-slide]').forEach(function (b) {
+      b.removeAttribute('data-st-act');
+      b.removeAttribute('data-st-drag-handle');
+      b.removeAttribute('data-st-slide');
+      b.setAttribute('tabindex', '-1');
+    });
+    ghost.style.width = d.width + 'px';
+    ghost.style.height = d.height + 'px';
+    ghost.style.left = (e.clientX - d.offsetX) + 'px';
+    ghost.style.top = (e.clientY - d.offsetY) + 'px';
+    document.body.appendChild(ghost);
+    d.ghost = ghost;
+    // The source tile stays in the grid as a dimmed placeholder, so the other
+    // tiles never move under the pointer while dragging.
+    d.thumb.classList.add('is-dragging');
+    updateDropTarget(e.clientX, e.clientY);
+  }
+
+  // Target is the insertion index among the other tiles (0..count).
+  function updateDropTarget(x, y) {
+    const d = drag;
+    if (!d || !d.grid) return;
+    const others = Array.prototype.slice.call(d.grid.querySelectorAll('.st-thumb:not(.is-dragging)'));
+    if (!others.length) { clearDropIndicator(); d.target = 0; return; }
+    let target = others.length;
+    for (let i = 0; i < others.length; i++) {
+      const r = others[i].getBoundingClientRect();
+      const cy = r.top + r.height / 2;
+      if (y < cy - 4) { target = i; break; }
+      const inRow = y >= r.top - 4 && y <= r.bottom + 4;
+      if (inRow) {
+        if (x < r.left + r.width / 2) { target = i; break; }
+        target = i + 1;
+      } else if (y > cy) {
+        target = i + 1;
+      }
+    }
+    if (target === d.target && d.grid.querySelector('.drop-before, .drop-after')) return;
+    clearDropIndicator();
+    d.target = target;
+    if (target < others.length) others[target].classList.add('drop-before');
+    else others[others.length - 1].classList.add('drop-after');
+  }
+
+  function autoScrollThumbs(y) {
+    if (!el.slideSections) return;
+    const r = el.slideSections.getBoundingClientRect();
+    if (y < r.top + 44) el.slideSections.scrollTop -= 12;
+    else if (y > r.bottom - 44) el.slideSections.scrollTop += 12;
+  }
+
+  function onThumbPointerMove(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (Math.sqrt(dx * dx + dy * dy) < 6) return;
+      beginThumbDrag(e);
+    }
+    if (!drag.active) return;
+    if (e.cancelable) e.preventDefault();
+    drag.ghost.style.left = (e.clientX - drag.offsetX) + 'px';
+    drag.ghost.style.top = (e.clientY - drag.offsetY) + 'px';
+    autoScrollThumbs(e.clientY);
+    updateDropTarget(e.clientX, e.clientY);
+  }
+
+  function endThumbDrag(commit) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    document.body.classList.remove('st-dragging');
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    if (d.thumb) d.thumb.classList.remove('is-dragging');
+    clearDropIndicator();
+    if (d.active) suppressClickUntil = Date.now() + 300;
+    if (commit && d.active && typeof d.target === 'number' && d.target !== d.fromIdx) {
+      moveSlideTo(d.songUid, d.fromIdx, d.target);
+    }
+  }
+
+  function onThumbPointerUp(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endThumbDrag(true);
+  }
+  function onThumbPointerCancel(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endThumbDrag(false);
+  }
+
+  function removeSlide(songUid, idx) {
+    const song = findSong(songUid);
+    if (!song) return;
+    if (song.slides.length <= 1) { showToast('A song needs at least one slide.'); return; }
+    song.slides.splice(idx, 1);
+    if (selected && selected.songUid === songUid) {
+      if (selected.idx === idx) selected.idx = Math.min(idx, song.slides.length - 1);
+      else if (selected.idx > idx) selected.idx--;
+    }
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+  }
+
+  function openSettings() {
+    settingsOpen = true;
+    Core.applySettingsForm(el.settingsHost, settings);
+    el.drawer.classList.add('open');
+    el.drawerBackdrop.classList.add('show');
+    el.settingsBtn.setAttribute('aria-expanded', 'true');
+  }
+  function closeSettings() {
+    if (!settingsOpen) return;
+    settingsOpen = false;
+    el.drawer.classList.remove('open');
+    el.drawerBackdrop.classList.remove('show');
+    el.settingsBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function applySettingsPatch(patch) {
+    settings = Core.withPatch(settings, patch);
+    Core.saveSettings(settings);
+    if (isOurLive()) send({ cmd: 'setSettings', patch: patch });
+    Core.applySettingsForm(el.settingsHost, settings);
+    renderPreviews();
+    fitThumbs();
+  }
+  function applyTheme(id) {
+    settings = Core.withTheme(settings, id);
+    Core.saveSettings(settings);
+    if (isOurLive()) send({ cmd: 'setTheme', theme: id });
+    Core.applySettingsForm(el.settingsHost, settings);
+    renderPreviews();
+    fitThumbs();
+  }
+  function resetSettings() {
+    settings = Core.defaultSettings();
+    Core.saveSettings(settings);
+    if (isOurLive()) send({ cmd: 'resetSettings' });
+    Core.applySettingsForm(el.settingsHost, settings);
+    renderPreviews();
+    fitThumbs();
+  }
+
+  // ─── Slide editor ───
+  function openEditor(songUid, idx) {
+    const song = findSong(songUid);
+    if (!song) return;
+    let draft;
+    if (idx >= 0 && song.slides[idx]) draft = clone(song.slides[idx]);
+    else {
+      let verseNo = 1;
+      song.slides.forEach(function (s) { if (s.kind === 'stanza' && s.type === 'v') verseNo++; });
+      draft = { uid: uid(), kind: 'stanza', type: 'v', label: 'Verse ' + verseNo, verse: verseNo, lines: [''] };
+      idx = -1;
+    }
+    editor = { songUid: songUid, idx: idx, draft: draft };
+    el.edHeading.textContent = idx >= 0 ? 'Edit slide' : 'Add slide';
+    fillEditor(draft);
+    el.edDelete.hidden = idx < 0;
+    el.editor.hidden = false;
+    el.editorBackdrop.hidden = false;
+    refreshEditorFields();
+    updateEditorPreview();
+    setTimeout(function () { try { (draft.kind === 'title' ? el.edTitleInput : el.edLines).focus(); } catch (e) {} }, 30);
+  }
+
+  function fillEditor(slide) {
+    const isTitle = slide.kind === 'title';
+    el.edType.value = isTitle ? 'title' : (TYPES[slide.type] ? slide.type : 'v');
+    el.edTitleInput.value = isTitle ? (slide.title || '') : '';
+    el.edSubInput.value = isTitle ? (slide.subtitle || '') : '';
+    el.edLabel.value = !isTitle && slide.type !== 'v' ? (slide.label || '') : '';
+    el.edNum.value = !isTitle && slide.type === 'v' ? String(slide.verse || 1) : '1';
+    el.edLines.value = isTitle ? '' : (slide.lines || ['']).join('\n');
+  }
+
+  function refreshEditorFields() {
+    const type = el.edType.value;
+    const isTitle = type === 'title';
+    el.edTitleRow.hidden = !isTitle;
+    el.edSubRow.hidden = !isTitle;
+    el.edLinesRow.hidden = isTitle;
+    el.edVerseRow.hidden = isTitle || type !== 'v';
+    el.edLabelRow.hidden = isTitle || type === 'v';
+    el.edLabel.placeholder = defaultLabel(type);
+    if (isTitle) el.edDelete.hidden = !(editor && editor.idx >= 0);
+  }
+
+  function onEditorFieldChange(e) {
+    if (!editor) return;
+    if (e && e.target === el.edType) {
+      refreshEditorFields();
+      const type = el.edType.value;
+      if (type === 'v' && !el.edNum.value) el.edNum.value = '1';
+    }
+    updateEditorPreview();
+  }
+
+  function readEditorSlide() {
+    const type = el.edType.value;
+    if (type === 'title') {
+      return {
+        uid: editor && editor.draft && editor.draft.uid ? editor.draft.uid : uid(),
+        kind: 'title',
+        type: 'title',
+        title: (el.edTitleInput.value || '').trim() || 'Untitled',
+        subtitle: (el.edSubInput.value || '').trim(),
+        lines: [],
+      };
+    }
+    let lines = el.edLines.value.replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+$/g, ''); });
+    while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    if (!lines.length) lines = [''];
+    let verse = 0;
+    let label;
+    if (type === 'v') {
+      verse = Math.max(1, Math.min(99, Math.round(Number(el.edNum.value) || 1)));
+      label = 'Verse ' + verse;
+    } else {
+      label = (el.edLabel.value || '').trim() || defaultLabel(type);
+    }
+    return {
+      uid: editor && editor.draft && editor.draft.uid ? editor.draft.uid : uid(),
+      kind: 'stanza',
+      type: type,
+      label: label,
+      verse: verse,
+      lines: lines,
+    };
+  }
+
+  function updateEditorPreview() {
+    if (!editor || !el.edPreview) return;
+    const draft = readEditorSlide();
+    editor.draft = draft;
+    renderFrame(el.edPreview, draft, '');
+  }
+
+  function closeEditor() {
+    if (!editor) return;
+    editor = null;
+    if (el.editor) el.editor.hidden = true;
+    if (el.editorBackdrop) el.editorBackdrop.hidden = true;
+  }
+
+  function handleEditorAct(actEl) {
+    const act = actEl.dataset.stAct;
+    if (act === 'close-editor') { closeEditor(); return; }
+    if (act === 'editor-save') { saveEditor(); return; }
+    if (act === 'editor-delete') {
+      if (!editor) return;
+      if (editor.idx < 0) { closeEditor(); return; }
+      const songUid = editor.songUid;
+      const idx = editor.idx;
+      closeEditor();
+      removeSlide(songUid, idx);
+    }
+  }
+
+  function saveEditor() {
+    if (!editor) return;
+    const song = findSong(editor.songUid);
+    if (!song) { closeEditor(); return; }
+    const slide = readEditorSlide();
+    if (editor.idx >= 0 && song.slides[editor.idx]) {
+      if (song.slides[editor.idx].uid) slide.uid = song.slides[editor.idx].uid;
+      song.slides[editor.idx] = slide;
+    } else {
+      slide.uid = slide.uid || uid();
+      song.slides.push(slide);
+      editor.idx = song.slides.length - 1;
+    }
+    if (slide.kind === 'title') song.title = slide.title || song.title;
+    activeSongUid = song.uid;
+    selected = { songUid: song.uid, idx: editor.idx };
+    closeEditor();
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+  }
+
+  // ─── Open / close ───
+  function isNative() {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }
+  function open(pushFlag) {
+    if (isNative()) return;
+    if (!built) buildDom();
+    const already = document.body.dataset.view === 'studio';
+    if (typeof window.showView === 'function') window.showView('studio');
+    window.scrollTo(0, 0);
+    renderAll();
+    if (pushFlag !== false && !already && typeof window.navPush === 'function') window.navPush();
+  }
+
+  function fitVisible() {
+    if (document.body.dataset.view !== 'studio' || !built) return;
+    renderPreviews();
+    fitThumbs();
+  }
+
+  // ─── Boot ───
+  ensureSelection();
+
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(fitVisible, 100);
+  });
+
+  if (window.screen && window.screen.addEventListener) {
+    try { window.screen.addEventListener('change', function () { if (built) updateHeader(); }); } catch (e) {}
+  }
+
+  window.addEventListener('beforeunload', function () {
+    clearTimeout(searchTimer);
+    clearTimeout(resizeTimer);
+    if (bus) bus.close();
+  });
+
+  document.addEventListener('fonts-ready-studio', fitVisible);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      if (document.body.dataset.view === 'studio') fitVisible();
+    });
+  }
+
+  bus = Core.createBus(onBusMessage);
+
+  // Keyboard shortcuts while Studio is presenting. The presentation engine skips
+  // its own key handler when Studio is the host, so Studio handles them here.
+  function onStudioKey(e) {
+    if (document.body.dataset.view !== 'studio' || !isOurLive() || drag) return;
+    if (e.defaultPrevented) return;
+    const t = e.target;
+    const tag = t && t.tagName;
+    const inputLike = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable);
+    if (inputLike) return;
+    if (e.key === 'Escape') {
+      if (!el.editor.hidden || settingsOpen) return;
+      e.preventDefault();
+      endShow();
+      return;
+    }
+    if (!el.editor.hidden || settingsOpen) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ':
+        if (e.key === ' ' && tag === 'BUTTON') return;
+        e.preventDefault(); send({ cmd: 'next' }); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace':
+        e.preventDefault(); send({ cmd: 'prev' }); break;
+      case 'Home':
+        e.preventDefault(); send({ cmd: 'goto', index: 0 }); break;
+      case 'End':
+        e.preventDefault(); send({ cmd: 'goto', index: live.total - 1 }); break;
+      case 'a': case 'A':
+        e.preventDefault(); send({ cmd: 'togglePlay' }); break;
+      case 'b': case 'B':
+        e.preventDefault(); send({ cmd: 'toggleBlackout' }); break;
+    }
+  }
+  document.addEventListener('keydown', onStudioKey);
+
+  window.LabuStudio = {
+    open: function (pushFlag) { open(pushFlag); },
+    refresh: function () { renderAll(); },
+    closeEditor: closeEditor,
+    closeSettings: closeSettings,
+  };
+
+  // Build hidden markup now so the first open is instant.
+  buildDom();
+  bus.post({ type: 'hello' });
+})();

@@ -1,5 +1,5 @@
 // ─── DATA ───
-const DATA_VERSION = 40; // ponytail: bump when the corpus changes so cached gzip/IndexedDB reload
+const DATA_VERSION = 41; // ponytail: bump when the corpus changes so cached gzip/IndexedDB reload
 let CORPUS_HASH = '';
 function dataQuery() {
   const parts = [];
@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.86'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.87'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -2749,8 +2749,12 @@ document.addEventListener('animationend', e => {
 // ponytail: how deep a view sits on the path (home → list → reader). The page
 // transition rides this: going deeper enters from the right, coming back enters
 // from the left, so movement reads as travel rather than as a fresh paint.
-const _VIEW_DEPTH = { home: 0, list: 1, settings: 1, admin: 1, login: 1, adminAccount: 2, review: 2, detail: 2 };
+const _VIEW_DEPTH = { home: 0, list: 1, settings: 1, admin: 1, login: 1, studio: 1, adminAccount: 2, review: 2, detail: 2 };
 function showView(v) {
+  // Slide Studio is its own presenter view; leaving it ends its show.
+  if (v !== 'studio' && window.LabuPresent && typeof window.LabuPresent.isStudioHost === 'function' && window.LabuPresent.isStudioHost()) {
+    window.LabuPresent.end();
+  }
   if (v === 'list' && currentView !== 'list' && currentView !== 'detail') _listOriginView = currentView + 'View';
   const _fromDepth = _VIEW_DEPTH[currentView], _toDepth = _VIEW_DEPTH[v];
   document.documentElement.style.setProperty('--puan-dir',
@@ -2758,11 +2762,11 @@ function showView(v) {
   currentView = v;
   // ponytail: drives bottom-tab visibility (hidden in the reader) from CSS.
   document.body.dataset.view = v;
-  ['homeView','listView','detailView','adminView','settingsView','adminAccountView','reviewView'].forEach(id => {
+  ['homeView','listView','detailView','adminView','settingsView','studioView','adminAccountView','reviewView'].forEach(id => {
     document.getElementById(id).classList.toggle('active', id === v + 'View');
   });
   document.getElementById('backBtn').classList.toggle('show', !['home','admin','settings'].includes(v));
-  const hideSearch = v === 'admin' || v === 'login' || v === 'adminAccount' || v === 'review';
+  const hideSearch = v === 'admin' || v === 'login' || v === 'adminAccount' || v === 'review' || v === 'studio';
   const searchBox = document.getElementById('searchBox');
   if (hideSearch) { searchBox.style.display = 'none'; } else { searchBox.removeAttribute('style'); }
   document.getElementById('searchToggle').style.display = hideSearch ? 'none' : '';
@@ -2906,6 +2910,10 @@ function applyState(s) {
     case 'review':
       if (s.proposalId) openReview(Number(s.proposalId), false);
       else openAdminAccount(false);
+      break;
+    case 'studio':
+      if (window.LabuStudio) window.LabuStudio.open(false);
+      else { showView('home'); renderGroups(); }
       break;
     case 'settings': openSettings(); break;
     default: { showView('home'); renderGroups(); }
@@ -3396,17 +3404,48 @@ document.getElementById('songGrid').addEventListener('click', e => {
   if (song) openSong(song);
 });
 
-// ponytail: Android-style predictive swipe — the current card follows the finger and
-// the neighbor is revealed behind it; commits past a threshold, else snaps back.
+// ponytail: Android-style gallery swipe — current and neighbor cards travel
+// together with the finger. Previews are rendered after the current song settles,
+// so the gesture only moves composited layers; release animates the last leg before
+// the DOM swaps, so the next song never pops in.
+let _swipePreviewRaf = 0;
+function fillSwipeGhost(ghost, song, idx) {
+  if (!ghost) return;
+  const key = song ? song.id + ':' + idx : '';
+  if (ghost.dataset.swipeKey === key) return;
+  ghost.dataset.swipeKey = key;
+  ghost.dataset.songId = song ? song.id : '';
+  ghost.innerHTML = song ? songDetailHTML(song, { mode: 'lyrics', songIdx: idx }) : '';
+  if (song) ghost.style.setProperty('--reader-lh', readerLH);
+}
+function scheduleSwipePreviews() {
+  cancelAnimationFrame(_swipePreviewRaf);
+  const songId = (currentList[currentSongIdx] || {}).id;
+  _swipePreviewRaf = requestAnimationFrame(() => {
+    const run = () => {
+      if (currentView !== 'detail' || ((currentList[currentSongIdx] || {}).id) !== songId) return;
+      const idx = currentSongIdx;
+      fillSwipeGhost(document.getElementById('songDetailGhostPrev'), currentList[idx - 1], idx - 1);
+      fillSwipeGhost(document.getElementById('songDetailGhost'), currentList[idx + 1], idx + 1);
+    };
+    if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 350 });
+    else setTimeout(run, 60);
+  });
+}
 (function attachSongSwipe() {
   const el = document.getElementById('songDetail');
-  const ghost = document.getElementById('songDetailGhost');
+  const ghostNext = document.getElementById('songDetailGhost');
+  const ghostPrev = document.getElementById('songDetailGhostPrev');
   const view = document.getElementById('detailView');
-  if (!el || !ghost || !view) return;
+  const scroller = document.getElementById('songScroll');
+  const surface = scroller || el;
+  if (!el || !ghostNext || !ghostPrev || !view || !surface) return;
   let x0 = 0, y0 = 0, locked = false, dir = null, target = null, W = 0, lastX = 0, lastT = 0, ignoring = false;
-  let backMode = false; // ponytail: left-edge inward drag = back to list (not a song swipe)
+  let backMode = false; // left-edge inward drag = back to list (not a song swipe)
   let underEl = null;   // the page being revealed behind the reader
-  const EDGE = 24; // px reserved at each screen edge
+  let activeGhost = null;
+  let rafId = 0, pendingDx = 0, finishing = false, finishTimer = 0;
+  const EDGE = 40; // px reserved at each edge; wider than Android's back-gesture zone
   function showBackPreview() {
     if (underEl) return;
     underEl = document.getElementById(_detailOriginView) || document.getElementById('homeView');
@@ -3420,120 +3459,194 @@ document.getElementById('songGrid').addEventListener('click', e => {
     if (underEl) underEl.classList.remove('edge-under');
     underEl = null;
   }
-  function reset() {
+  function cancelPaint() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  function paintSwipe(dx) {
+    if (!activeGhost) return;
+    const tx = Math.max(-W, Math.min(W, dx));
+    const gx = tx + (dir === 'next' ? W : -W);
+    el.style.transform = 'translate3d(' + tx + 'px,0,0)';
+    activeGhost.style.transform = 'translate3d(' + gx + 'px,0,0)';
+  }
+  function paintBack(dx) {
+    const tx = Math.max(0, Math.min(W, dx));
+    document.body.style.setProperty('--edge-p', String(Math.min(1, tx / (window.innerWidth || 1))));
+    view.style.transition = 'none';
+    view.style.transform = 'translate3d(' + tx + 'px,0,0)';
+  }
+  function resetSwipe() {
+    cancelPaint();
+    clearTimeout(finishTimer);
+    finishing = false;
     el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; el.style.boxShadow = '';
     view.style.transition = ''; view.style.transform = '';
-    ghost.style.transition = ''; ghost.style.transform = ''; ghost.style.opacity = '0';
-    ghost.innerHTML = ''; // hidden absolute preview must not extend the scroller
+    [ghostNext, ghostPrev].forEach(g => {
+      g.style.transition = ''; g.style.transform = ''; g.style.opacity = '0';
+      g.classList.remove('swipe-live');
+    });
+    activeGhost = null;
     view.classList.remove('swiping');
     hideBackPreview();
     locked = false; dir = null; target = null; backMode = false;
   }
-  el.addEventListener('touchstart', e => {
-    if (currentView !== 'detail') return;
-    // ponytail: don't hijack swipes that start on the reader sliders / their controls.
-    if (e.target.closest('.reader-controls')) { ignoring = true; return; }
-    const sx = e.targetTouches[0].clientX;
-    // ponytail: right edge stays for the OS back gesture.
+  function beginSwipe(d, tg, dx) {
+    W = el.clientWidth || view.clientWidth || window.innerWidth || 1;
+    activeGhost = d === 'prev' ? ghostPrev : ghostNext;
+    const idx = currentSongIdx + (d === 'next' ? 1 : -1);
+    if (activeGhost.dataset.swipeKey !== tg.id + ':' + idx) fillSwipeGhost(activeGhost, tg, idx);
+    activeGhost.classList.add('swipe-live');
+    activeGhost.style.transition = 'none';
+    activeGhost.style.opacity = '1';
+    el.style.transition = 'none';
+    view.classList.add('swiping');
+    paintSwipe(dx);
+  }
+  function targetFor(dx, dy) {
+    if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return null;
+    const idx = currentSongIdx;
+    if (dx < 0 && currentList[idx + 1]) return ['next', currentList[idx + 1]];
+    if (dx > 0 && currentList[idx - 1]) return ['prev', currentList[idx - 1]];
+    return null;
+  }
+  surface.addEventListener('touchstart', e => {
+    if (currentView !== 'detail' || e.touches.length > 1) return;
+    if (finishing) { ignoring = true; return; }
+    if (e.target.closest && e.target.closest('.reader-controls')) { ignoring = true; return; }
+    const t = e.changedTouches[0] || e.touches[0];
+    if (!t) return;
+    x0 = t.clientX; y0 = t.clientY;
+    locked = false; dir = null; target = null; backMode = false; ignoring = false;
+    const sx = t.clientX;
+    // Edge zones never start a song swipe: left edge is in-app back, right edge
+    // stays for the OS back gesture.
     if (sx > window.innerWidth - EDGE) { ignoring = true; return; }
-    // ponytail: left edge inward = back to the song list.
-    if (sx < EDGE) { ignoring = false; backMode = true; }
-    else { backMode = false; }
-    ignoring = false;
-    const t = e.changedTouches[0];
-    x0 = t.clientX; y0 = t.clientY; locked = false; dir = null; target = null;
+    if (sx < EDGE) backMode = true;
   }, { passive: true });
-  el.addEventListener('touchmove', e => {
+  surface.addEventListener('touchmove', e => {
     if (currentView !== 'detail' || ignoring) return;
-    const t = e.changedTouches[0];
+    const t = e.changedTouches[0] || e.touches[0];
+    if (!t) return;
     const dx = t.clientX - x0, dy = t.clientY - y0;
     if (backMode) {
-      if (dx < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return; // need a clear rightward drag
-      e.preventDefault();
+      if (dx < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return; // clear rightward drag
+      if (e.cancelable) e.preventDefault();
       lastX = t.clientX; lastT = Date.now();
       showBackPreview();
-      // ponytail: Android predictive-back — the reader follows the finger and the
-      // page underneath is revealed (scaling up as the gesture progresses).
-      const Wv = window.innerWidth || 1;
-      document.body.style.setProperty('--edge-p', String(Math.min(1, dx / Wv)));
-      // the WHOLE reader view slides (card + glass controls), revealing the page below
-      view.style.transition = 'none';
-      view.style.transform = 'translateX(' + dx + 'px)';
+      pendingDx = dx;
+      if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; if (backMode) paintBack(pendingDx); });
       return;
     }
+    if (finishing) return;
     if (!locked) {
-      // engage only on a clear horizontal intent; otherwise let the page scroll.
-      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      const idx = currentSongIdx;
-      if (dx < 0 && currentList[idx + 1]) { dir = 'next'; target = currentList[idx + 1]; }
-      else if (dx > 0 && currentList[idx - 1]) { dir = 'prev'; target = currentList[idx - 1]; }
-      else return; // no neighbor that way — ignore
-      W = el.clientWidth || window.innerWidth;
-      ghost.innerHTML = songDetailHTML(target);
-      ghost.style.opacity = '1';
-      view.classList.add('swiping');
-      const scEl = document.getElementById('songScroll');
-      if (scEl) scEl.scrollTop = 0; // align front with ghost at the top during the gesture
+      const pick = targetFor(dx, dy);
+      if (!pick) return;
+      dir = pick[0]; target = pick[1];
+      beginSwipe(dir, target, dx);
       locked = true;
     }
-    e.preventDefault(); // horizontal drag owns this gesture
-    const tx = dx;
-    lastX = t.clientX; lastT = Date.now(); // ponytail: track velocity for fling-to-commit
-    // ponytail: subtle scale-down with drag distance for a depth/lift feel.
-    const scale = 1 - Math.min(Math.abs(dx) / W, 0.5) * 0.12;
-    el.style.transition = 'none';
-    el.style.transform = 'translateX(' + tx + 'px) scale(' + scale + ')';
-    // neighbor sits behind, offset by one card width on the revealed side.
-    ghost.style.transition = 'none';
-    ghost.style.transform = 'translateX(' + (dir === 'next' ? tx + W : tx - W) + 'px)';
+    if (e.cancelable) e.preventDefault(); // horizontal drag owns this gesture
+    lastX = t.clientX; lastT = Date.now();
+    pendingDx = dx;
+    if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; if (locked) paintSwipe(pendingDx); });
   }, { passive: false });
-  function finish() {
-    if (backMode) {
-      const dx = lastX - x0;
-      const dt = Date.now() - lastT;
-      // a pause before release must not count as a fling
-      const v = (dt > 0 && Date.now() - lastT < 90) ? dx / dt : 0;
-      const commit = dx > (window.innerWidth || 1) * 0.32 || (dx > 24 && v > 0.45);
-      view.style.transition = 'transform 0.26s cubic-bezier(0.22,0.61,0.36,1)';
-      if (commit) {
-        view.style.transform = 'translateX(100%)';
-        document.body.style.setProperty('--edge-p', '1');
-        // let the exit finish, then commit the navigation; reset cleans the layers
-        setTimeout(() => { history.back(); setTimeout(reset, 60); }, 250);
-      } else {
-        view.style.transform = 'translateX(0)';
-        document.body.style.setProperty('--edge-p', '0');
-        setTimeout(reset, 270);
-      }
-      backMode = false;
-      return;
+  function finishBack(cancel) {
+    cancelPaint();
+    const ws = window.innerWidth || 1;
+    const dx = Math.max(0, lastX - x0);
+    const dt = Date.now() - lastT;
+    const v = (dt > 0 && Date.now() - lastT < 90) ? dx / dt : 0;
+    const commit = !cancel && (dx > ws * 0.32 || (dx > 24 && v > 0.45));
+    view.style.transition = 'transform 0.26s cubic-bezier(0.22,0.61,0.36,1)';
+    if (commit) {
+      view.style.transform = 'translate3d(100%,0,0)';
+      document.body.style.setProperty('--edge-p', '1');
+      setTimeout(() => { history.back(); setTimeout(resetSwipe, 60); }, 250);
+    } else {
+      view.style.transform = 'translate3d(0,0,0)';
+      document.body.style.setProperty('--edge-p', '0');
+      setTimeout(resetSwipe, 270);
     }
-    if (!locked) return;
+    backMode = false;
+  }
+  function finishSwipe(cancel) {
+    cancelPaint();
     const dx = lastX - x0;
     const dt = Date.now() - lastT;
-    const v = dt > 0 ? dx / dt : 0; // px per ms
-    // ponytail: commit if dragged past ~28%, or flung (fast flick) even from mid-screen.
-    const commit = Math.abs(dx) > W * 0.28 || Math.abs(v) > 0.4;
-    el.style.transition = 'transform 0.25s cubic-bezier(0.22,0.61,0.36,1)';
-    ghost.style.transition = 'transform 0.25s cubic-bezier(0.22,0.61,0.36,1)';
-    if (commit && target) {
-      ghost.style.opacity = '0'; // hide revealed neighbor before the front snaps in
-      openSong(target, dir);
-      reset();
+    const v = dt > 0 ? dx / dt : 0;
+    const travel = dir === 'next' ? -dx : dx;
+    const speed = dir === 'next' ? -v : v;
+    const commit = !cancel && (travel > W * 0.28 || (travel > 24 && speed > 0.4));
+    const tg = target, d = dir, g = activeGhost;
+    if (!g || !tg) { resetSwipe(); return; }
+    const outX = d === 'next' ? -W : W;
+    const ghostRest = d === 'next' ? W : -W;
+    const ease = 'transform 0.24s cubic-bezier(0.22,0.61,0.36,1)';
+    finishing = true;
+    g.style.transition = ease;
+    el.style.transition = ease;
+    if (commit) {
+      el.style.transform = 'translate3d(' + outX + 'px,0,0)';
+      g.style.transform = 'translate3d(0,0,0)';
+      let done = false;
+      const complete = () => {
+        if (done) return; done = true;
+        clearTimeout(finishTimer);
+        g.removeEventListener('transitionend', onEnd);
+        // The incoming card is already in place. Swap the real reader to the
+        // new song in the same frame, hide the preview, and clear transforms.
+        openSong(tg);
+        el.querySelectorAll('.fade-in, .song-detail-header').forEach(n => {
+          n.classList.remove('fade-in');
+          n.style.animation = 'none';
+        });
+        if (scroller) scroller.scrollTop = 0;
+        el.style.transition = 'none';
+        el.style.transform = '';
+        g.style.transition = '';
+        g.style.transform = '';
+        g.style.opacity = '0';
+        g.classList.remove('swipe-live');
+        view.classList.remove('swiping');
+        activeGhost = null;
+        locked = false; dir = null; target = null; finishing = false;
+      };
+      const onEnd = ev => { if (ev && ev.target !== g) return; complete(); };
+      g.addEventListener('transitionend', onEnd);
+      finishTimer = setTimeout(complete, 320);
     } else {
-      el.style.transform = 'translateX(0) scale(1)';
-      ghost.style.transform = 'translateX(' + (dir === 'next' ? W : -W) + 'px)';
-      // after the snap-back, reset every drag layer (and clear the hidden preview)
-      setTimeout(reset, 260);
+      el.style.transform = 'translate3d(0,0,0)';
+      g.style.transform = 'translate3d(' + ghostRest + 'px,0,0)';
+      let done = false;
+      const complete = () => {
+        if (done) return; done = true;
+        clearTimeout(finishTimer);
+        g.removeEventListener('transitionend', onEnd);
+        resetSwipe();
+      };
+      const onEnd = ev => { if (ev && ev.target !== g) return; complete(); };
+      g.addEventListener('transitionend', onEnd);
+      finishTimer = setTimeout(complete, 300);
     }
-    locked = false; dir = null; target = null;
   }
-  el.addEventListener('touchend', e => {
+  function finish(cancel) {
+    if (backMode) { finishBack(cancel); return; }
+    if (locked) finishSwipe(cancel);
+  }
+  surface.addEventListener('touchend', e => {
     if (ignoring) { ignoring = false; return; }
-    if (locked || backMode) { lastX = e.changedTouches[0].clientX; finish(); }
+    if (locked || backMode) {
+      const t = e.changedTouches && e.changedTouches[0];
+      if (t) lastX = t.clientX;
+      finish(false);
+    }
   }, { passive: true });
-  // ponytail: browser may cancel the gesture (scroll interrupt, context switch) — always snap back.
-  el.addEventListener('touchcancel', () => { ignoring = false; if (locked || backMode) finish(); }, { passive: true });
+  // Browser may cancel the gesture (scroll interrupt, context switch): snap back.
+  surface.addEventListener('touchcancel', () => {
+    ignoring = false;
+    if (locked || backMode) finish(true);
+  }, { passive: true });
 })();
 
 // ponytail: the same Android predictive-back gesture on song lists — the list
@@ -4802,7 +4915,9 @@ function chordEmptyHTML(tuneIdx) {
     + '</div>';
 }
 
-function songDetailParts(song) {
+function songDetailParts(song, opts) {
+  const mode = (opts && opts.mode) || readerMode;
+  const songIdx = (opts && Number.isInteger(opts.songIdx)) ? opts.songIdx : currentSongIdx;
   const vt = {v:'Verse',c:'Chorus',b:'Bridge',p:'Reference',pc:'Pre-Chorus'};
   const vc = {v:0,c:0,b:0,p:0};
   // ponytail: a 'p' reference verse containing "Doh is" (often prefixed with
@@ -4844,12 +4959,12 @@ function songDetailParts(song) {
   const bookKey = songBookKey(song) || currentCat;
   const bookLabel = song.catName || (bookKey ? bookName(bookKey) : '');
   const numBadge = song.number ? '<div class="song-number">'+esc(bookLabel ? bookLabel + ' - ' + song.number : 'No. ' + song.number)+'</div>' : '';
-  const prev = currentList[currentSongIdx-1], next = currentList[currentSongIdx+1];
+  const prev = currentList[songIdx-1], next = currentList[songIdx+1];
   const prevSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>';
   const nextSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>';
-  const header = '<div class="song-detail-header fade-in'+(readerMode === 'chords' ? ' chord-header' : '')+(readerMode === 'solfa' ? ' solfa-header' : '')+'" data-song-id="'+escAttr(song.id)+'"><button class="song-nav-btn" '+(prev?'data-action="openSongNav" data-dir="prev"':'disabled')+'>'+prevSvg+'</button><div class="song-header-center">'+numBadge+'<h1>'+esc(song.title)+'</h1><div class="song-detail-meta">'+meta.join(' · ')+'</div></div><button class="song-nav-btn" '+(next?'data-action="openSongNav" data-dir="next"':'disabled')+'>'+nextSvg+'</button></div>';
+  const header = '<div class="song-detail-header fade-in'+(mode === 'chords' ? ' chord-header' : '')+(mode === 'solfa' ? ' solfa-header' : '')+'" data-song-id="'+escAttr(song.id)+'"><button class="song-nav-btn" '+(prev?'data-action="openSongNav" data-dir="prev"':'disabled')+'>'+prevSvg+'</button><div class="song-header-center">'+numBadge+'<h1>'+esc(song.title)+'</h1><div class="song-detail-meta">'+meta.join(' · ')+'</div></div><button class="song-nav-btn" '+(next?'data-action="openSongNav" data-dir="next"':'disabled')+'>'+nextSvg+'</button></div>';
   // ponytail: solfa mode replaces the lyric body with the engraved crop (header stays).
-  if (readerMode === 'solfa' && hasSolfa(song)) {
+  if (mode === 'solfa' && hasSolfa(song)) {
     const same = songsSharingSolfa(song);
     const notes = [];
     if (song.solfaNote) notes.push(song.solfaNote);
@@ -4863,13 +4978,13 @@ function songDetailParts(song) {
   }
   const chartTune = chordTuneIndex(song);
   const chart = chordChartFor(song, chartTune);
-  if (readerMode === 'chords') {
+  if (mode === 'chords') {
     return { header, body: '<div class="song-body">' + tuneTabsForSong(song, chartTune, 'setChordTune') + '<div class="view-content">' + (chart ? chordSheetHTML(song, chart) : chordEmptyHTML(chartTune)) + '</div></div>' };
   }
   return { header, body: '<div class="song-body"><div class="view-content">' + jump + vh + '</div></div>' };
 }
-function songDetailHTML(song) {
-  const parts = songDetailParts(song);
+function songDetailHTML(song, opts) {
+  const parts = songDetailParts(song, opts);
   return parts.header + parts.body;
 }
 // Animate only the swapped body; the title/header stays mounted.
@@ -4899,6 +5014,7 @@ function readerMenuHTML(song) {
   const row = (action, icon, label) =>
     '<button type="button" class="fab-item" data-action="'+action+'" role="menuitem">'
     + '<span class="fi-label">'+label+'</span><span class="fi-ic">'+icon+'</span></button>';
+  rows.push(row('present', c('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><polygon points="10 8 15 10 10 12"/>'), 'Present slides'));
   rows.push(row('edit', editSvg, 'Edit song'));
   rows.push(row('chords', c('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'), chordChartFor(song) ? 'Edit chords' : 'Add chords'));
   rows.push(row('playlist', plusSvg, 'Add to playlist'));
@@ -4909,6 +5025,12 @@ function readerMenuHTML(song) {
   rows.push(row('text', waSvg, 'Share as text'));
   // stagger from the item nearest the FAB upwards
   return rows.map((h, i) => h.replace('class="fab-item"', 'class="fab-item" data-i="'+(rows.length - 1 - i)+'"')).join('');
+}
+function openSlideshow(song) {
+  if (!song || !window.LabuPresent) return;
+  const key = songBookKey(song) || currentCat;
+  const bookLabel = song.catName || (key ? bookName(key) : '');
+  window.LabuPresent.start(song, bookLabel);
 }
 function renderReaderMenu(song) {
   const m = document.getElementById('waMenu');
@@ -4921,6 +5043,7 @@ function renderReaderMenu(song) {
     btn.addEventListener('click', () => {
       closeWaMenu();
       switch (btn.dataset.action) {
+        case 'present': openSlideshow(s); break;
         case 'edit': openEditModal(s.id); break;
         case 'chords': openChordEditor(); break;
         case 'playlist': _playlistModalSongId = s.id; openPlaylistChooser(s.id); break;
@@ -5476,6 +5599,7 @@ function renderSongDetail(song, dir, keepHeader) {
   else requestAnimationFrame(() => scrollEl.scrollTop = saved);
   // ponytail: keep the scroll lock in sync (fits-on-screen songs can't scroll).
   scheduleReaderControlsCheck();
+  scheduleSwipePreviews();
 }
 
 // ponytail: full-screen solfa sheet. Close with the X, a click on the dark
@@ -6133,7 +6257,7 @@ function applyTheme() {
     isLight = mode === 'light';
   }
   document.documentElement.setAttribute('data-theme', isLight ? 'light' : '');
-  applyAccent(localStorage.getItem('labu-accent') || 'madder');
+  applyAccent(localStorage.getItem('labu-accent') || defaultAccentId());
   updateThemeButtons(mode);
   applyStatusBar(isLight);
 }
@@ -6199,6 +6323,8 @@ function updateThemeButtons(active) {
 // Fourteen dyes. The chosen one becomes --band, so it drives the tab rail, primary
 // buttons, switches, sliders, chips and the floating block — not just a highlight.
 // Each has a deeper partner for the paper theme, where the dye sits on cream.
+const DEFAULT_ACCENT = 'plum';
+function defaultAccentId() { return isNativeApp() ? 'madder' : DEFAULT_ACCENT; }
 const ACCENTS = [
   { id:'madder',  name:'Madder',  swatch:'#CF4A32', dark:'#CF4A32', light:'#A8392A' },
   { id:'rust',    name:'Rust',    swatch:'#A85A2E', dark:'#A85A2E', light:'#7C3F1E' },
@@ -6256,13 +6382,24 @@ function renderAccentSwatches() {
     btn.style.setProperty('--sw', btn.dataset.swatch);
     btn.style.setProperty('--sw-ink', btn.dataset.ink);
   });
-  // Stored ids from before the Puan palette (white, sunset, …) fall back to Madder.
-  const stored = localStorage.getItem('labu-accent') || 'madder';
+  // The web app opens on the Plum accent now, so move the old Madder default once.
+  let stored = localStorage.getItem('labu-accent');
+  if (!isNativeApp()) {
+    const migrated = localStorage.getItem('labu_accent_plum_v1') === '1';
+    if (!migrated) {
+      if (!stored || stored === 'madder') {
+        stored = DEFAULT_ACCENT;
+        localStorage.setItem('labu-accent', DEFAULT_ACCENT);
+      }
+      localStorage.setItem('labu_accent_plum_v1', '1');
+    }
+  }
+  if (!stored) stored = defaultAccentId();
   const applied = applyAccent(stored);
   if (applied !== stored) localStorage.setItem('labu-accent', applied);
 }
 function applyAccent(name) {
-  const accent = ACCENTS.find(a => a.id === name) || ACCENTS[0];
+  const accent = ACCENTS.find(a => a.id === name) || ACCENTS.find(a => a.id === defaultAccentId()) || ACCENTS[0];
   const light = document.documentElement.getAttribute('data-theme') === 'light';
   const color = light ? accent.light : accent.dark;
   let deep = _mix(color, '#000', light ? .12 : .18);
@@ -7686,6 +7823,8 @@ function atRoot() {
   return currentView === 'home' && !currentGroup && currentHomeGrid !== 'categoryGrid';
 }
 function onHardwareBack() {
+  // The slide presentation closes before any app overlay or navigation.
+  if (window.LabuPresent && window.LabuPresent.isActive()) { window.LabuPresent.end(); return; }
   // Android's back gesture dismisses the chord picker first, like any popup.
   if (CE.wheel) { ceCloseWheel(); return; }
   const sz = document.getElementById('solfaZoom');
@@ -7931,7 +8070,7 @@ function updateSettingsUI() {
   updateThemeButtons(localStorage.getItem('labu-theme') || 'system');
   updateFontButtons(readerFamily);
   updateReaderSizeUI();
-  applyAccent(localStorage.getItem('labu-accent') || 'madder');
+  applyAccent(localStorage.getItem('labu-accent') || defaultAccentId());
   const wakeSwitch = document.getElementById('wakeSwitch');
   if (wakeSwitch) wakeSwitch.setAttribute('aria-checked', _wakeOn ? 'true' : 'false');
   const hapticSwitch = document.getElementById('hapticSwitch');
@@ -8529,6 +8668,7 @@ async function shareSolfaImage() {
 // injected markup can at most trigger an existing UI action, never arbitrary JS.
 const CLICK_ACTIONS = {
   goHome, navBack, toggleSearch, clearSearchInput, openSearchModal, closeSearchModal, toggleSidebar, minimizeUpdate,
+  openStudio: () => { if (window.LabuStudio) window.LabuStudio.open(); },
   toggleSearchBookMenu, toggleSearchSortMenu, pickSearchBook, pickSearchSort,
   restoreUpdate, closeSidebar, retryLoad, toggleFindReplace,
   openExportModal: () => openExportModal(),
