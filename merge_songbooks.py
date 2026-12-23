@@ -551,7 +551,7 @@ def main():
         {'id': 'la',   'name': 'La Thiangtho Vaiphei Labu',     'icon': '', 'desc': 'La, Thiangtho, Vaiphei',      'books': ['LT']},
         {'id': 'geh',  'name': 'Gangte Laa',                     'icon': '', 'desc': 'Gangte hymn collections',     'books': ['EH1', 'EH2', 'GK', 'GL']},
         {'id': 'mz',   'name': 'Khristian Hla Bu (Mizo)',      'icon': '', 'desc': 'Mizo hymnal (Zofate)',        'books': ['MZ']},
-        {'id': 'zou',  'name': 'Zou Khristian Labu',           'icon': '', 'desc': 'Zou hymn collections',         'books': ['ZLP', 'ZLT']},
+        {'id': 'zou',  'name': 'Khristian Labu (Zou)',          'icon': '', 'desc': 'Zou hymn collections',         'books': ['ZLP', 'ZLT']},
     ]
 
     # KBC books
