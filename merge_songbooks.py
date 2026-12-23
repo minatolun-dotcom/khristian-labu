@@ -400,6 +400,148 @@ def mizo_book(path, code, name, desc):
     songs.sort(key=lambda x: int(x['number']) if x['number'].isdigit() else 9999)
     return code, {'info': {'name': name, 'description': desc, 'icon': ''}, 'songs': songs}
 
+# ─── Zou Khristian Labu: SQLite DB from the Zou Khristian Labu APK, exported to
+#     sources/zou/labu.json. Two books: labupi (Khristian Labupi) and lathabu
+#     (Khristian Lathabu). NAME is "N. TITLE", NOTE holds tune/meter/author/
+#     "Doh is X", and SONG has numbered verses plus tab-indented chorus blocks. ───
+ZOU_TITLE_RE = re.compile(r'^\s*(\d+[a-z]?)\s*[\.\)]\s*(.*)$', re.S)
+ZOU_NUM_RE = re.compile(r'^\s*\d+[a-z]?(?:[\.\)]\s*|,\s+|\s+)')
+ZOU_INNER_VERSE_RE = re.compile(r'^\s*\d+[a-z]?\s*[\.\)]\s+\S')
+ZOU_META_NUM_RE = re.compile(r'^\s*\d+[a-z]?\s*(?:[\.\)]\s+|\s+)')
+ZOU_AUTHOR_RE = re.compile(r'(?:^|\s)(?:by\s*:?\s*-?|-)\s*([A-Za-z][^\t]*?)\s*$', re.I)
+ZOU_DOH_RE = re.compile(r'[Dd]oh\s+is\s+([A-Ga-g][#b]?\d*)')
+
+def zou_verses(text):
+    text = (text or '').replace('\r\n', '\n').replace('\r', '\n')
+    blocks = [b for b in re.split(r'\n\s*\n', text.strip()) if b.strip()]
+    verses = []
+    after_tab_verse = False
+    for bi, block in enumerate(blocks):
+        lines = [l.rstrip() for l in block.split('\n') if l.strip()]
+        if not lines:
+            continue
+        if lines[0].startswith('\t'):
+            # chorus lines; a numbered line inside means the next verse starts here
+            chunks, ctype, cur = [], 'c', []
+            for l in lines:
+                s = l.strip()
+                if not s:
+                    continue
+                if ZOU_INNER_VERSE_RE.match(s):
+                    if cur:
+                        chunks.append((ctype, cur))
+                    ctype, cur = 'v', []
+                    if not BIBLE_REF.match(s):
+                        s = ZOU_NUM_RE.sub('', s, count=1).strip()
+                    if not s:
+                        continue
+                cur.append(s)
+            if cur:
+                chunks.append((ctype, cur))
+            for t, cl in chunks:
+                if cl:
+                    verses.append({'type': t, 'lines': cl})
+            after_tab_verse = bool(chunks and chunks[-1][0] == 'v')
+            continue
+        first = lines[0].strip()
+        is_numbered = bool(ZOU_INNER_VERSE_RE.match(first)) or bool(ZOU_NUM_RE.match(first))
+        if is_numbered:
+            chunks, cur = [], []
+            for l in lines:
+                if cur and ZOU_INNER_VERSE_RE.match(l.strip()):
+                    chunks.append(cur); cur = []
+                cur.append(l)
+            if cur:
+                chunks.append(cur)
+            for ch in chunks:
+                cleaned = []
+                for i, l in enumerate(ch):
+                    s = l.strip()
+                    if not s:
+                        continue
+                    if i == 0 and not BIBLE_REF.match(s):
+                        s = ZOU_NUM_RE.sub('', s, count=1).strip()
+                    if s:
+                        cleaned.append(s)
+                if cleaned:
+                    verses.append({'type': 'v', 'lines': cleaned})
+            after_tab_verse = False
+            continue
+        # unnumbered paragraph: continuation of a verse opened inside a chorus block,
+        # a chorus between numbered verses, or a whole unnumbered verse
+        next_numbered = bi + 1 < len(blocks) and bool(
+            ZOU_NUM_RE.match((blocks[bi + 1].strip().split('\n')[0] or '').strip()))
+        cl = [l.strip() for l in lines if l.strip()]
+        if verses and after_tab_verse:
+            verses[-1]['lines'].extend(cl)
+        elif verses and next_numbered:
+            verses.append({'type': 'c', 'lines': cl})
+        else:
+            verses.append({'type': 'v', 'lines': cl})
+        after_tab_verse = False
+    return verses
+
+def zou_note(note, code):
+    raw = (note or '').replace('\r\n', '\n').replace('\r', '\n')
+    lines = [re.sub(r'[ \t]+', ' ', x).strip() for x in raw.split('\n')]
+    lines = [x if (not x or BIBLE_REF.match(x)) else ZOU_META_NUM_RE.sub('', x, count=1).strip()
+             for x in lines if x]
+    key = ''
+    for l in lines:
+        m = ZOU_DOH_RE.search(l)
+        if m:
+            key = clean_key('Doh is ' + m.group(1))
+            if key:
+                break
+    author = ''
+    if code == 'ZLT':
+        authors = []
+        for l in lines:
+            m = ZOU_AUTHOR_RE.search(l)
+            if m:
+                a = m.group(1).strip()
+                if a and a not in authors:
+                    authors.append(a)
+        author = '; '.join(authors)
+    return key, author, lines
+
+def zou_title_case(title):
+    s = (title or '').strip().lower()
+    return re.sub(r'(^|[\s\-])([^\W\d_])', lambda m: m.group(1) + m.group(2).upper(), s)
+
+def zou_books(path):
+    data = load(path)
+    books = {}
+    for table, code, name in (('labupi', 'ZLP', 'Khristian Labupi'),
+                              ('lathabu', 'ZLT', 'Khristian Lathabu')):
+        used = set()
+        songs = []
+        for s in data.get(table, []):
+            m = ZOU_TITLE_RE.match((s.get('NAME') or '').strip())
+            if m:
+                num, title = m.group(1), zou_title_case(m.group(2))
+            else:
+                num, title = '', zou_title_case(s.get('NAME'))
+            base = f"{code}_{num or s.get('ID')}"
+            sid, n = base, 1
+            while sid in used:
+                suffix = 'bcdefghijklmnopqrstuvwxyz'[n - 1] if n <= 25 else 'x' + str(n)
+                sid = base + suffix
+                n += 1
+            used.add(sid)
+            key, author, _ = zou_note(s.get('NOTE'), code)
+            verses = zou_verses(s.get('SONG'))
+            songs.append({
+                'id': sid,
+                'title': title,
+                'author': author,
+                'number': num,
+                'key': key,
+                'verses': verses,
+            })
+        books[code] = {'info': {'name': name, 'description': 'Zou Khristian Labu', 'icon': ''}, 'songs': songs}
+    return books
+
 def main():
     songs = load('songs.json')
     groups = [
@@ -409,6 +551,7 @@ def main():
         {'id': 'la',   'name': 'La Thiangtho Vaiphei Labu',     'icon': '', 'desc': 'La, Thiangtho, Vaiphei',      'books': ['LT']},
         {'id': 'geh',  'name': 'Gangte Laa',                     'icon': '', 'desc': 'Gangte hymn collections',     'books': ['EH1', 'EH2', 'GK', 'GL']},
         {'id': 'mz',   'name': 'Khristian Hla Bu (Mizo)',      'icon': '', 'desc': 'Mizo hymnal (Zofate)',        'books': ['MZ']},
+        {'id': 'zou',  'name': 'Zou Khristian Labu',           'icon': '', 'desc': 'Zou hymn collections',         'books': ['ZLP', 'ZLT']},
     ]
 
     # KBC books
@@ -442,6 +585,10 @@ def main():
     # Mizo Khristian Labu (Zofate) — one flat book (no key sub-books)
     c, book = mizo_book('sources/mizo/hlabu.json', 'MZ', 'Khristian Hla Bu (Mizo)', 'Mizo (Zofate)')
     songs[c] = book
+
+    # Zou Khristian Labu — Khristian Labupi + Khristian Lathabu (from the APK database)
+    for c, book in zou_books('sources/zou/labu.json').items():
+        songs[c] = book
 
     songs['groups'] = groups
 

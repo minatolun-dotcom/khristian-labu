@@ -10,7 +10,7 @@ web
 Mizo, Zomi, Vaiphei, Gangte and related-language congregations, choir members and worship leaders who sing from printed hymnals. Primary scene: a dim church service, phone in one hand at reading distance, a hymn announced by number. Secondary scene: quiet personal reading at home.
 
 ## Product Purpose
-An offline hymnbook app carrying 17 songbooks and 5,723 songs: lyrics, the printed tonic-solfa notation sheet, and a chord chart for each song, searchable across the whole corpus. Success is finding the right hymn and reading it comfortably in seconds, with no network.
+An offline hymnbook app carrying 19 songbooks and 6,593 songs: lyrics, the printed tonic-solfa notation sheet, and a chord chart for each song, searchable across the whole corpus. Success is finding the right hymn and reading it comfortably in seconds, with no network.
 
 ## Positioning
 The only app that pairs the printed tonic-solfa sheet (as a faithful scan) with clean lyric text and chord charts across several denominational hymnals, working fully offline.
@@ -25,7 +25,7 @@ Vanilla HTML/CSS/JS in one index.html, no build step; service worker + IndexedDB
 The name "Khristian Labu" and its logo mark are fixed. Song numbering and printed-book fidelity are non-negotiable. Colour direction is open by the owner's explicit decision; the incumbent navy/ember identity is not binding.
 
 ## Evidence on Hand
-songs.json / groups.json (real corpus, 5,723 songs), chords.json (514 real charts), assets/solfa/*.avif (real printed sheets), logo.png. No testimonials, benchmarks, prices or marketing claims exist and none may be invented.
+songs.json / groups.json (real corpus, 6,593 songs), chords.json (514 real charts), assets/solfa/*.avif (real printed sheets), logo.png. No testimonials, benchmarks, prices or marketing claims exist and none may be invented.
 
 ## Product Principles
 1. The printed page outranks the chrome: lyrics and notation stay legible before anything decorative.

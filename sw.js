@@ -1,6 +1,6 @@
 // Khristian Labu service worker — app shell + offline support.
 // ponytail: cache name is tied to DATA_VERSION; bump both together so data updates propagate.
-const CACHE = 'labu-v212';
+const CACHE = 'labu-v214';
 const SHELL = ['./', 'index.html', 'app.js', 'cloud-sync.js', 'styles.css',
   'presentation.css', 'presentation-core.js', 'presentation.js', 'presenter.html', 'presenter.js',
   'projection.html', 'projection.js', 'studio.js',

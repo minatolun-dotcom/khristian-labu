@@ -1,6 +1,6 @@
 # Khristian Labu
 
-A gospel songbook app — 5,723 hymns across 17 songbooks in 6 collections.
+A gospel songbook app — 6,593 hymns across 19 songbooks in 7 collections.
 
 [Try it live](https://labu.lengkhawm.online/) · [Download the APK](https://github.com/minatolun-dotcom/khristian-labu/releases)
 
@@ -61,7 +61,7 @@ update details, see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Features
 
-- 17 songbooks across 6 Kuki, Zomi, and Mizo collections
+- 19 songbooks across 7 Kuki, Zomi, Zou, and Mizo collections
 - Full-text search of titles, lyrics, authors, and numbers across every songbook, with filters, sorting, and recent searches
 - Choose which main songbooks appear on Home and in search; turn off collections you don't use
 - Favorites and recently viewed songs, saved on device
