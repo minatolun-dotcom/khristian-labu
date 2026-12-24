@@ -546,40 +546,84 @@
   }
 
   // ─── Second screen / projector ───
-  async function ensureScreenDetails() {
-    if (screenDetails) return screenDetails;
-    if (isNative || !('getScreenDetails' in window)) return null;
-    try {
-      screenDetails = await window.getScreenDetails();
-      if (!screenListenerBound) {
-        screenListenerBound = true;
-        screenDetails.addEventListener('screenschange', onScreensChange);
+  let screenDetailsPromise = null;
+  function ensureScreenDetails() {
+    if (screenDetails) return Promise.resolve(screenDetails);
+    if (isNative || !('getScreenDetails' in window)) return Promise.resolve(null);
+    if (!screenDetailsPromise) {
+      // Call this before window.open: opening a window uses up the click that
+      // Chrome needs to show the window-management permission prompt.
+      try {
+        screenDetailsPromise = Promise.resolve(window.getScreenDetails()).then(function (details) {
+          screenDetails = details;
+          if (!screenListenerBound) {
+            screenListenerBound = true;
+            screenDetails.addEventListener('screenschange', onScreensChange);
+          }
+          return details;
+        }).catch(function () {
+          screenDetailsPromise = null;
+          return null;
+        });
+      } catch (e) {
+        screenDetailsPromise = null;
+        return Promise.resolve(null);
       }
-      return screenDetails;
-    } catch (e) { return null; }
+    }
+    return screenDetailsPromise;
   }
   function externalScreen() {
     if (!screenDetails || !screenDetails.screens) return null;
     const cur = screenDetails.currentScreen;
     return screenDetails.screens.find(function (s) { return s !== cur; }) || null;
   }
+  let projectionPlaceTimers = [];
+  function clearProjectionPlaceTimers() {
+    while (projectionPlaceTimers.length) clearTimeout(projectionPlaceTimers.pop());
+  }
+  function projectionRect(scr) {
+    const left = typeof scr.availLeft === 'number' ? scr.availLeft : (typeof scr.left === 'number' ? scr.left : 0);
+    const top = typeof scr.availTop === 'number' ? scr.availTop : (typeof scr.top === 'number' ? scr.top : 0);
+    const width = Math.max(640, Math.round(scr.availWidth || scr.width || 1280));
+    const height = Math.max(360, Math.round(scr.availHeight || scr.height || 720));
+    return { left: left, top: top, width: width, height: height };
+  }
+  function placeProjectionWindow(win, scr) {
+    if (!win || win.closed) return;
+    // Do not fight the browser while the projector is full screen.
+    try { if (win.document && win.document.fullscreenElement) return; } catch (e) {}
+    const r = projectionRect(scr);
+    try { win.moveTo(r.left, r.top); win.resizeTo(r.width, r.height); } catch (e) {}
+  }
+  function scheduleProjectionPlace(win, scr) {
+    // Windows can rescale a window when it crosses screens with different
+    // display scaling. Place it again after the move has settled.
+    clearProjectionPlaceTimers();
+    [0, 150, 500, 1200, 2000].forEach(function (delay) {
+      projectionPlaceTimers.push(setTimeout(function () {
+        if (!state.active || !win || win.closed) return;
+        placeProjectionWindow(win, scr);
+      }, delay));
+    });
+  }
   function openProjectionWindow(scr, existing) {
-    const x = typeof scr.availLeft === 'number' ? scr.availLeft : (typeof scr.left === 'number' ? scr.left : 0);
-    const y = typeof scr.availTop === 'number' ? scr.availTop : (typeof scr.top === 'number' ? scr.top : 0);
-    const w = Math.max(640, Math.round(scr.availWidth || scr.width || 1280));
-    const h = Math.max(360, Math.round(scr.availHeight || scr.height || 720));
+    const r = projectionRect(scr);
     let win = existing && !existing.closed ? existing : null;
     if (!win) {
       try {
-        win = window.open('projection.html', 'labu_projector', 'popup=yes,width=' + w + ',height=' + h + ',left=' + x + ',top=' + y);
+        win = window.open('projection.html', 'labu_projector', 'popup=yes,width=' + r.width + ',height=' + r.height + ',left=' + r.left + ',top=' + r.top);
       } catch (e) { win = null; }
+      if (win) {
+        try {
+          win.addEventListener('load', function () { placeProjectionWindow(win, scr); });
+        } catch (e) {}
+      }
     }
-    if (win) {
-      try { win.moveTo(x, y); win.resizeTo(w, h); } catch (e) {}
-    }
+    if (win) scheduleProjectionPlace(win, scr);
     return win;
   }
   function closeProjectionWindow() {
+    clearProjectionPlaceTimers();
     if (projectionWin && !projectionWin.closed) {
       try { projectionWin.close(); } catch (e) {}
     }
@@ -656,6 +700,9 @@
       // the empty projector window opened during the click, then fall back.
       if (state.external) { fallbackToLocal('Second screen is gone. Showing on this screen.'); return; }
       closeProjectionWindow();
+      if (window.screen && window.screen.isExtended) {
+        showToast('Allow this site to use your screens (Window management), then start the show again.');
+      }
       return;
     }
     const win = openProjectionWindow(scr, projectionWin);
@@ -671,7 +718,10 @@
   function onScreensChange() {
     if (!state.active) return;
     if (state.external) {
-      if (!projectionWin || projectionWin.closed) fallbackToLocal('Projector window closed. Showing on this screen.');
+      if (!projectionWin || projectionWin.closed) { fallbackToLocal('Projector window closed. Showing on this screen.'); return; }
+      const scr = externalScreen();
+      if (!scr) { fallbackToLocal('Second screen is gone. Showing on this screen.'); return; }
+      scheduleProjectionPlace(projectionWin, scr);
       return;
     }
     maybeProjectExternal();
@@ -790,6 +840,9 @@
     broadcastState();
     if (!isNative) {
       const extended = !!(window.screen && window.screen.isExtended);
+      // Ask for the screen permission before opening any window: window.open
+      // uses up the click that Chrome needs to show its permission prompt.
+      if (extended) ensureScreenDetails();
       // Slide Studio is its own presenter view; never open a separate popup.
       // The presenter opens first so a blocked projector popup leaves the
       // overlay on this screen with working controls.
@@ -836,6 +889,7 @@
     clearTimeout(resizeTimer);
     if (bus) bus.post({ type: 'ended', hostId: HOST_ID });
     Core.clearSession();
+    clearProjectionPlaceTimers();
     try { if (presenterWin && !presenterWin.closed) presenterWin.close(); } catch (e) {}
     try { if (projectionWin && !projectionWin.closed) projectionWin.close(); } catch (e) {}
     presenterWin = null;

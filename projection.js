@@ -162,6 +162,13 @@
     toggleFs();
     showHint(2600);
   });
+  // Clicking the projector screen once fills the display. This makes
+  // full screen easy on Windows, where popups do not open full screen.
+  document.addEventListener('click', function (e) {
+    if (document.fullscreenElement) return;
+    if (e.target && e.target.closest && e.target.closest('#projectionFsBtn')) return;
+    toggleFs();
+  });
   document.addEventListener('keydown', onKey);
   document.addEventListener('mousemove', function () { showHint(2600); }, { passive: true });
   document.addEventListener('touchstart', function () { showHint(2600); }, { passive: true });
