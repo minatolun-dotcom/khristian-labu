@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.93'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.94'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -3371,7 +3371,7 @@ function scheduleListFastScroll() { if (_lfsSchedule) _lfsSchedule(); }
   const rail = root.querySelector('.lfs-rail');
   const thumb = root.querySelector('.lfs-thumb');
   const bubble = root.querySelector('.lfs-bubble');
-  let active = false, dragging = false, hideTimer = 0, raf = 0, lastLabel = '';
+  let active = false, dragging = false, pending = null, dragId = null, hideTimer = 0, raf = 0, lastLabel = '', showRetries = 0;
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const rows = () => [...document.querySelectorAll('#songGrid .song-item')];
   const maxScroll = () => Math.max(0, document.documentElement.scrollHeight - innerHeight);
@@ -3401,7 +3401,16 @@ function scheduleListFastScroll() { if (_lfsSchedule) _lfsSchedule(); }
     const list = rows();
     const show = currentView === 'list' && max > 240 && list.length >= 15;
     root.classList.toggle('on', show);
-    if (!show) { active = false; dragging = false; root.classList.remove('active', 'dragging'); return; }
+    if (!show) {
+      active = false; dragging = false; pending = null; dragId = null; root.classList.remove('active', 'dragging');
+      // The list view can report zero height in the frame it becomes visible.
+      // Check again on the next frame so the rail shows as soon as the list opens.
+      if (currentView === 'list' && list.length >= 15 && showRetries > 0) {
+        showRetries--;
+        raf = requestAnimationFrame(() => { raf = 0; layout(); });
+      }
+      return;
+    }
     const track = rail.getBoundingClientRect();
     const thumbH = thumb.offsetHeight || 52;
     const travel = Math.max(1, track.height - thumbH);
@@ -3428,6 +3437,7 @@ function scheduleListFastScroll() { if (_lfsSchedule) _lfsSchedule(); }
   }
   function schedule() {
     if (raf) cancelAnimationFrame(raf);
+    showRetries = 2;
     raf = requestAnimationFrame(() => { raf = 0; layout(); });
   }
   function scrollToPointer(clientY) {
@@ -3441,32 +3451,80 @@ function scheduleListFastScroll() { if (_lfsSchedule) _lfsSchedule(); }
     window.scrollTo(0, p * max);
     layout();
   }
-  root.addEventListener('pointerdown', e => {
-    if (currentView !== 'list' || !root.classList.contains('on')) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
+  function startScroll(pointerId, clientY) {
+    pending = null;
     dragging = true;
+    dragId = pointerId;
     lastLabel = '';
     root.classList.add('dragging');
     haptic(8);
+    scrollToPointer(clientY);
+  }
+  function stopScroll(e) {
+    if (!dragging) return;
+    dragging = false;
+    dragId = null;
+    root.classList.remove('dragging');
+    if (e) { try { root.releasePointerCapture(e.pointerId); } catch (_) {} }
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { active = false; root.classList.remove('active'); }, 650);
+  }
+  function cancelPending() {
+    if (!pending) return;
+    const p = pending;
+    pending = null;
+    try { root.releasePointerCapture(p.id); } catch (_) {}
+  }
+  root.addEventListener('pointerdown', e => {
+    if (currentView !== 'list' || !root.classList.contains('on')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (pending || dragging) return;
     try { root.setPointerCapture(e.pointerId); } catch (_) {}
-    scrollToPointer(e.clientY);
+    if (e.pointerType === 'mouse') {
+      e.preventDefault();
+      startScroll(e.pointerId, e.clientY);
+      return;
+    }
+    // Touch/pen: wait for vertical intent first. A horizontal edge swipe is a
+    // back gesture, so it must leave the list scroll where it is. The outermost
+    // strip is Android's back-gesture zone, so demand a stronger vertical move
+    // there and cancel as soon as the finger travels sideways.
+    const edge = e.clientX > (window.innerWidth || 0) - 24;
+    pending = { id: e.pointerId, x0: e.clientX, y0: e.clientY, edge };
   });
   root.addEventListener('pointermove', e => {
-    if (!dragging) return;
+    if (pending && e.pointerId === pending.id) {
+      const dx = e.clientX - pending.x0, dy = e.clientY - pending.y0;
+      const adx = Math.abs(dx), ady = Math.abs(dy);
+      const edge = pending.edge;
+      if (adx < 6 && ady < 6) return;
+      if (adx > ady * (edge ? 0.6 : 1.15)) { cancelPending(); return; }
+      if (ady >= (edge ? 16 : 10) && ady > adx * (edge ? 2 : 1.25)) {
+        e.preventDefault();
+        const id = pending.id, y0 = pending.y0;
+        startScroll(id, y0);
+        scrollToPointer(e.clientY);
+      }
+      return;
+    }
+    if (!dragging || e.pointerId !== dragId) return;
     e.preventDefault();
     scrollToPointer(e.clientY);
   });
   function end(e) {
-    if (!dragging) return;
-    dragging = false;
-    root.classList.remove('dragging');
-    try { root.releasePointerCapture(e.pointerId); } catch (_) {}
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => { active = false; root.classList.remove('active'); }, 650);
+    if (pending && e.pointerId === pending.id) {
+      // A touch tap on the rail does nothing: on phones that strip is the
+      // back-gesture edge, so a cancelled swipe must not jump the list.
+      cancelPending();
+      return;
+    }
+    if (!dragging || e.pointerId !== dragId) return;
+    if (e && e.type === 'lostpointercapture') { stopScroll(null); return; }
+    stopScroll(e);
   }
   root.addEventListener('pointerup', end);
   root.addEventListener('pointercancel', end);
+  root.addEventListener('lostpointercapture', end);
   root.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('scroll', () => { if (currentView === 'list') schedule(); }, { passive: true });
   window.addEventListener('resize', schedule);
