@@ -68,7 +68,7 @@ update details, see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - Playlists with rename, delete, and JSON or text export
 - Reader with font size, line spacing, scroll memory, verse jump, and swipe navigation
 - WhatsApp sharing as text or a full-song image
-- Google Drive backup and restore, plus local backup
+- Local backup, plus website Google sign-in and cross-device sync (when Worker Google secrets are set; hidden in the Android app)
 - Offline access to the entire songbook
 - Dark and light themes, plus an admin editor with find and replace
 
@@ -93,6 +93,8 @@ API lives in `workers/api` on Cloudflare Worker + D1 (see `workers/api/README.md
 
 ```bash
 python3 scripts/serve_dev.py 8080   # http://localhost:8080
+# For phone testing on the same Wi-Fi, add --lan (serves public web files only):
+python3 scripts/serve_dev.py 8080 --lan
 ```
 
 Build the Android APK:
@@ -119,6 +121,7 @@ git tag vX.Y.Z && git push origin main --tags
 ```bash
 npm test        # corpus validation + full browser E2E
 npm run test:cloud   # approved-change client against a mocked Worker
+npm run test:account # website Google login + cross-device sync against a mocked Worker
 npm run test:api     # 25-check contract suite (local or LABU_API_URL)
 ```
 

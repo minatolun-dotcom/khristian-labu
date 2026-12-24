@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { getMigrations } from 'better-auth/db/migration';
-import { auth } from './auth.mjs';
+import { auth, googleAuthEnabled } from './auth.mjs';
 import { baseRev, canonical, changedSince, payloadTarget, publishedChartFrom, publishedSongFrom, sha256Text, staleProposals } from './revisions.mjs';
+import { clientNetwork } from './network.mjs';
 
 const KINDS = new Set(['song', 'struct', 'chord']);
 const OWNER_EMAIL = 'minatolun@gmail.com';
@@ -13,11 +14,14 @@ const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const LOGIN_ATTEMPTS_PER_MINUTE = 10;
 const MAX_PAYLOAD_BYTES = 200_000;
 const MAX_JSON_BYTES = 250_000;
+const MAX_SYNC_JSON_BYTES = 600_000;
+const MAX_SYNC_DATA_CHARS = 500_000;
 const MAX_PENDING = 1_000;
 const MAX_PENDING_PER_IP = 25;
 const MAX_BATCH_IDS = 100;
 const PROPOSALS_PER_MINUTE = 20;
 const SAFE_ID = /^[A-Za-z0-9&_.-]{1,160}$/;
+const UNSAFE_ID = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const SOLFA_SRC = /^assets\/solfa\/[A-Za-z0-9._-]+\.(?:avif|png|jpe?g|webp)$/;
 const STRUCT_OPS = new Set(['addGroup', 'addBook', 'renameGroup', 'renameBook', 'deleteBook', 'deleteGroup']);
 const SONG_OPS = new Set(['update', 'delete']);
@@ -86,7 +90,7 @@ function preflight(request) {
   return new Response(null, { status: 204, headers });
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = MAX_JSON_BYTES) {
   // Only the app's own fetch calls this, and they always send JSON. Refusing
   // other types also removes the form/text-plain shape a cross-site page can
   // send without a CORS preflight.
@@ -95,7 +99,7 @@ async function readJson(request) {
     throw new HttpError(415, 'expected a JSON body');
   }
   const declared = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_JSON_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     throw new HttpError(413, 'request body is too large');
   }
 
@@ -108,7 +112,7 @@ async function readJson(request) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > MAX_JSON_BYTES) {
+      if (bytes > maxBytes) {
         try { await reader.cancel(); } catch {}
         throw new HttpError(413, 'request body is too large');
       }
@@ -128,8 +132,7 @@ async function readJson(request) {
 }
 
 function isSafeId(value) {
-  return typeof value === 'string' && SAFE_ID.test(value)
-    && value !== '__proto__' && value !== 'constructor' && value !== 'prototype';
+  return typeof value === 'string' && SAFE_ID.test(value) && !UNSAFE_ID.has(value);
 }
 
 function requireObject(value, field) {
@@ -178,11 +181,74 @@ function validateSong(song, op) {
   }
 }
 
+const MAX_STRUCT_NAME = 200;
+const MAX_STRUCT_DESC = 2000;
+const MAX_STRUCT_ICON = 100;
+const MAX_CHART_VERSES = 200;
+const MAX_CHART_LINES = 200;
+const MAX_CHART_SPECS = 200;
+const MAX_CHART_CHORDS = 500;
+
+function isPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function requireStructText(value, field, max, required = false) {
+  if (value == null) {
+    if (required) throw new HttpError(400, field + ' is required');
+    return;
+  }
+  if (typeof value !== 'string' || value.length > max || (required && !value.trim())) {
+    throw new HttpError(400, field + (required ? ' must be a non-empty string' : ' must be a string') + ' up to ' + max + ' characters');
+  }
+}
+
+function requireStructFields(song, op, prefix = 'payload.song') {
+  const nameRequired = op === 'addGroup' || op === 'addBook' || op === 'renameGroup' || op === 'renameBook';
+  requireStructText(song.name, prefix + '.name', MAX_STRUCT_NAME, nameRequired);
+  requireStructText(song.desc, prefix + '.desc', MAX_STRUCT_DESC);
+  requireStructText(song.icon, prefix + '.icon', MAX_STRUCT_ICON);
+}
+
+function isChordSpec(value) {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.ch !== 'string' || !value.ch.trim() || value.ch.length > 24) return false;
+  if (value.at == null) return Number.isInteger(value.pos) && value.pos >= 0 && value.pos <= 100000;
+  return typeof value.at === 'number' && Number.isFinite(value.at);
+}
+
+function isChordLine(value) {
+  return Array.isArray(value) && value.length <= MAX_CHART_SPECS && value.every(isChordSpec);
+}
+
+function validateChart(chart) {
+  requireObject(chart, 'payload.chart');
+  if (!Array.isArray(chart.lines) || chart.lines.length > MAX_CHART_LINES || !chart.lines.every(isChordLine)) {
+    throw new HttpError(400, 'payload.chart.lines must be an array of chord lines');
+  }
+  if (chart.verseLines != null && (!Array.isArray(chart.verseLines) || chart.verseLines.length > MAX_CHART_VERSES
+    || !chart.verseLines.every(verse => Array.isArray(verse) && verse.length <= MAX_CHART_LINES && verse.every(isChordLine)))) {
+    throw new HttpError(400, 'payload.chart.verseLines must be an array of chord lines per verse');
+  }
+  if (chart.chords != null && (!Array.isArray(chart.chords) || chart.chords.length > MAX_CHART_CHORDS
+    || !chart.chords.every(name => name == null || (typeof name === 'string' && name.length <= 24)))) {
+    throw new HttpError(400, 'payload.chart.chords must be an array of chord names');
+  }
+  if (chart.key != null && (typeof chart.key !== 'string' || chart.key.length > 32)) {
+    throw new HttpError(400, 'payload.chart.key must be a string');
+  }
+  if (chart.verses != null && (typeof chart.verses !== 'number' || !Number.isFinite(chart.verses)
+    || chart.verses < 0 || chart.verses > MAX_CHART_VERSES)) {
+    throw new HttpError(400, 'payload.chart.verses must be a valid count');
+  }
+  return chart;
+}
+
 function validateEditPayload(kind, payload) {
   requireObject(payload, 'payload');
   if (kind === 'chord') {
     requireId(payload.id, 'payload.id');
-    requireObject(payload.chart, 'payload.chart');
+    validateChart(payload.chart);
     return payload;
   }
 
@@ -195,15 +261,20 @@ function validateEditPayload(kind, payload) {
       throw new HttpError(400, 'payload must be a supported structural edit');
     }
     requireObject(payload.song, 'payload.song');
+    requireStructFields(payload.song, op);
     if (op === 'addGroup') {
       requireId(payload.song.id, 'payload.song.id');
       if (!Array.isArray(payload.song.books) || !payload.song.books.every(isSafeId)) {
         throw new HttpError(400, 'payload.song.books must contain safe IDs');
       }
       if (payload.song.bookDefs != null) {
-        if (!Array.isArray(payload.song.bookDefs)
-          || !payload.song.bookDefs.every(book => book && isSafeId(book.code))) {
-          throw new HttpError(400, 'payload.song.bookDefs must contain safe codes');
+        if (!Array.isArray(payload.song.bookDefs)) {
+          throw new HttpError(400, 'payload.song.bookDefs must be an array');
+        }
+        for (const book of payload.song.bookDefs) {
+          requireObject(book, 'payload.song.bookDefs[]');
+          requireId(book.code, 'payload.song.bookDefs[].code');
+          requireStructFields(book, 'addBook', 'payload.song.bookDefs[]');
         }
       }
     } else if (op === 'addBook') {
@@ -344,6 +415,12 @@ async function requireAdmin(request) {
   return session;
 }
 
+async function requireUser(request) {
+  const session = await optionalSession(request);
+  if (!session?.user) throw new HttpError(401, 'authentication required');
+  return session;
+}
+
 async function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const [ha, hb] = await Promise.all([
@@ -362,10 +439,6 @@ async function requireSetupToken(request) {
   if (!env.SETUP_TOKEN || !(await safeEqual(token, env.SETUP_TOKEN))) {
     throw new HttpError(404, 'not found');
   }
-}
-
-function clientIp(request) {
-  return request.headers.get('cf-connecting-ip') || 'unknown';
 }
 
 async function consumeRateLimit(key, max = PROPOSALS_PER_MINUTE, message = 'too many submissions; try again in a minute') {
@@ -430,8 +503,8 @@ async function handlePublishedEdits(request) {
 }
 
 async function handleProposal(request) {
-  const ip = clientIp(request);
-  await consumeRateLimit(`proposal:${ip}`);
+  const network = clientNetwork(request);
+  await consumeRateLimit(`proposal:${network}`);
   const body = await readJson(request);
   const kind = assertKind(body.kind);
   const payload = validateEditPayload(kind, body.payload);
@@ -451,10 +524,10 @@ async function handleProposal(request) {
   if (Number(pending?.n) >= MAX_PENDING) {
     throw new HttpError(429, 'review queue is full; try again later');
   }
-  // Per-address cap so one script cannot occupy the shared queue.
+  // Per-network cap so one script cannot occupy the shared queue.
   const mine = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM proposals WHERE status = 'pending' AND submitter_ip = ?",
-  ).bind(ip).first();
+  ).bind(network).first();
   if (Number(mine?.n) >= MAX_PENDING_PER_IP) {
     throw new HttpError(429, 'you already have several edits waiting for review; try again once they are reviewed');
   }
@@ -475,7 +548,7 @@ async function handleProposal(request) {
     INSERT OR IGNORE INTO proposals
       (kind, payload, payload_hash, summary, status, base_version, submitter_user_id, submitter_name, created_at, target, base_rev, submitter_ip)
     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
-  `).bind(kind, text, hash, summary, baseVersion, submitter?.id || null, name, createdAt, target, revision, ip).run();
+  `).bind(kind, text, hash, summary, baseVersion, submitter?.id || null, name, createdAt, target, revision, network).run();
 
   if (Number(result.meta?.changes) === 1) {
     return json({ id: Number(result.meta.last_row_id), duplicate: false }, 201);
@@ -488,6 +561,147 @@ async function handleProposal(request) {
   `).bind(kind, hash).first();
   if (!raced) throw new HttpError(409, 'proposal could not be queued');
   return json({ id: Number(raced.id), duplicate: true });
+}
+
+// ── normal-user account sync ──
+// Each signed-in user has one private snapshot. Writes are versioned so two
+// devices cannot silently overwrite each other; the client resolves a 409.
+function normalizeSyncData(value) {
+  requireObject(value, 'data');
+  if (value.app !== 'khristian-labu') throw new HttpError(400, 'data.app must be khristian-labu');
+  const stringList = (list, field, max = 5000, maxLen = 200) => {
+    if (list == null) return;
+    if (!Array.isArray(list) || list.length > max || !list.every(x => typeof x === 'string' && x.length <= maxLen)) {
+      throw new HttpError(400, field + ' must be a list of short strings');
+    }
+  };
+  if (!Array.isArray(value.favorites)) throw new HttpError(400, 'data.favorites must be a list');
+  stringList(value.favorites, 'data.favorites');
+  stringList(value.recents, 'data.recents', 200);
+  stringList(value.searchHistory, 'data.searchHistory', 100);
+  stringList(value.disabledGroups, 'data.disabledGroups', 200);
+  if (value.openHistory != null) {
+    if (!Array.isArray(value.openHistory) || value.openHistory.length > 2000 ||
+        !value.openHistory.every(x => x && typeof x === 'object' && !Array.isArray(x) &&
+          typeof x.id === 'string' && x.id.length <= 200 && (x.t == null || Number.isFinite(Number(x.t))))) {
+      throw new HttpError(400, 'data.openHistory is invalid');
+    }
+  }
+  if (value.playlists != null) {
+    if (!Array.isArray(value.playlists) || value.playlists.length > 500 ||
+        !value.playlists.every(p => p && typeof p === 'object' && !Array.isArray(p) &&
+          isSafeId(p.id) && typeof p.name === 'string' && p.name.length <= 500 &&
+          Array.isArray(p.songs) && p.songs.length <= 5000 &&
+          p.songs.every(id => typeof id === 'string' && id.length <= 200))) {
+      throw new HttpError(400, 'data.playlists is invalid');
+    }
+  }
+  if (value.edits != null) {
+    if (!Array.isArray(value.edits) || value.edits.length > 5000 ||
+        !value.edits.every(e => e && typeof e === 'object' && !Array.isArray(e) && isSafeId(e.id) && typeof e.op === 'string')) {
+      throw new HttpError(400, 'data.edits is invalid');
+    }
+  }
+  if (value.chordCharts != null) {
+    if (!value.chordCharts || typeof value.chordCharts !== 'object' || Array.isArray(value.chordCharts)) {
+      throw new HttpError(400, 'data.chordCharts must be an object');
+    }
+    const entries = Object.entries(value.chordCharts);
+    if (entries.length > 2000) throw new HttpError(400, 'data.chordCharts has too many entries');
+    for (const [id, chart] of entries) {
+      if (!isSafeId(id)) throw new HttpError(400, 'data.chordCharts key must be a safe ID');
+      validateChart(chart);
+    }
+  }
+  if (value.theme != null && !['light', 'dark', 'system'].includes(value.theme)) {
+    throw new HttpError(400, 'data.theme is invalid');
+  }
+  if (value.readerFont != null) {
+    const n = Number(value.readerFont);
+    if (!Number.isFinite(n) || n < 14 || n > 30) throw new HttpError(400, 'data.readerFont is invalid');
+  }
+  if (value.readerLH != null) {
+    const n = Number(value.readerLH);
+    if (!Number.isFinite(n) || n < 1 || n > 3) throw new HttpError(400, 'data.readerLH is invalid');
+  }
+  if (value.readerFamily != null && (typeof value.readerFamily !== 'string' || !/^[a-z]{1,40}$/.test(value.readerFamily))) {
+    throw new HttpError(400, 'data.readerFamily is invalid');
+  }
+  if (value.accent != null && (typeof value.accent !== 'string' || !/^[a-z]{1,40}$/.test(value.accent))) {
+    throw new HttpError(400, 'data.accent is invalid');
+  }
+  return value;
+}
+
+async function handleAccountConfig() {
+  return json({ google: googleAuthEnabled, sync: true });
+}
+
+async function handleAccountSyncGet(request) {
+  const session = await requireUser(request);
+  const row = await env.DB.prepare(
+    'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+  ).bind(session.user.id).first();
+  if (!row) return json({ version: 0, data: null, updatedAt: null });
+  let data = null;
+  try { data = JSON.parse(row.data); } catch { data = null; }
+  return json({
+    version: Number(row.version) || 0,
+    data,
+    updatedAt: Number(row.updated_at) || null,
+  });
+}
+
+async function handleAccountSyncSave(request) {
+  const session = await requireUser(request);
+  const userId = session.user.id;
+  await consumeRateLimit('sync:' + userId, 120, 'too many sync updates; try again in a minute');
+  const body = await readJson(request, MAX_SYNC_JSON_BYTES);
+  const data = normalizeSyncData(body.data);
+  const text = JSON.stringify(data);
+  if (text.length > MAX_SYNC_DATA_CHARS) throw new HttpError(413, 'sync data is too large');
+  const baseVersion = Number.isInteger(Number(body.baseVersion)) && Number(body.baseVersion) >= 0
+    ? Number(body.baseVersion) : 0;
+  const now = nowMs();
+  let existing = await env.DB.prepare(
+    'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+  ).bind(userId).first();
+
+  const conflict = async row => {
+    let current = null;
+    try { current = JSON.parse(row.data); } catch { current = null; }
+    return json({
+      error: 'sync conflict',
+      version: Number(row.version) || 0,
+      data: current,
+      updatedAt: Number(row.updated_at) || null,
+    }, 409);
+  };
+
+  if (!existing) {
+    const inserted = await env.DB.prepare(
+      'INSERT OR IGNORE INTO user_sync (user_id, data, version, updated_at) VALUES (?, ?, 1, ?)',
+    ).bind(userId, text, now).run();
+    if (Number(inserted.meta?.changes) === 1) return json({ version: 1, updatedAt: now });
+    existing = await env.DB.prepare(
+      'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+    ).bind(userId).first();
+    if (!existing) throw new HttpError(409, 'sync could not be saved');
+  }
+
+  if (Number(existing.version) !== baseVersion) return conflict(existing);
+  const next = Number(existing.version) + 1;
+  const updated = await env.DB.prepare(
+    'UPDATE user_sync SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND version = ?',
+  ).bind(text, next, now, userId, Number(existing.version)).run();
+  if (Number(updated.meta?.changes) !== 1) {
+    const raced = await env.DB.prepare(
+      'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+    ).bind(userId).first();
+    if (!raced) throw new HttpError(409, 'sync could not be saved');
+    return conflict(raced);
+  }
+  return json({ version: next, updatedAt: now });
 }
 
 const PROPOSAL_STATUSES = new Set(['pending', 'approved', 'rejected', 'all']);
@@ -660,7 +874,7 @@ async function handleAdminMe(request) {
 // Sign in with an email address or a username. The client posts one field so a
 // username-only admin never has to know the private address behind the account.
 async function handleSignIn(request) {
-  await consumeRateLimit('login:' + clientIp(request), LOGIN_ATTEMPTS_PER_MINUTE,
+  await consumeRateLimit('login:' + clientNetwork(request), LOGIN_ATTEMPTS_PER_MINUTE,
     'too many sign-in attempts; try again in a minute');
   const body = await readJson(request);
   const login = String(body.login || body.email || '').trim();
@@ -922,7 +1136,21 @@ async function handleApprove(request) {
   const results = await env.DB.batch(statements);
   const decided = Number(results.at(-1)?.meta?.changes) || 0;
   if (decided !== ids.length) {
-    throw new HttpError(409, 'one or more proposals were reviewed by someone else; refresh the queue');
+    // The batch may have committed some of the still-pending proposals before a
+    // concurrent reject landed. Read the true outcome instead of claiming that
+    // nothing happened.
+    const statusRows = await env.DB.prepare(`
+      SELECT id, status FROM proposals WHERE id IN (${placeholders})
+    `).bind(...ids).all();
+    const byId = new Map((statusRows.results || []).map(row => [Number(row.id), String(row.status || '')]));
+    const approvedIds = ids.filter(id => byId.get(id) === 'approved');
+    const skippedIds = ids.filter(id => byId.get(id) !== 'approved');
+    if (approvedIds.length === ids.length) {
+      const latest = await getState();
+      return json({ version: latest.version, approved: ids.length });
+    }
+    const message = `Approved ${approvedIds.length} of ${ids.length} proposal(s); ${skippedIds.length} were already reviewed by someone else. Refresh the queue.`;
+    return json({ error: message, approved: approvedIds, skipped: skippedIds }, 409);
   }
   return json({ version, approved: pending.length });
 }
@@ -1022,12 +1250,22 @@ async function route(request) {
     if (path.startsWith('/api/auth/sign-up')) {
       return json({ error: 'public sign-up is disabled' }, 403);
     }
+    // Direct Better Auth sign-in must share the same /64-aware login limiter
+    // as /api/login so it cannot be used as an unthrottled side door.
+    if (request.method === 'POST' && path.startsWith('/api/auth/sign-in')) {
+      await consumeRateLimit('login:' + clientNetwork(request), LOGIN_ATTEMPTS_PER_MINUTE,
+        'too many sign-in attempts; try again in a minute');
+    }
     return auth.handler(request);
   }
 
   if (path === '/api/state' && request.method === 'GET') return handleState();
   if (path === '/api/published-edits' && request.method === 'GET') return handlePublishedEdits(request);
   if (path === '/api/proposals' && request.method === 'POST') return handleProposal(request);
+
+  if (path === '/api/account/config' && request.method === 'GET') return handleAccountConfig();
+  if (path === '/api/account/sync' && request.method === 'GET') return handleAccountSyncGet(request);
+  if (path === '/api/account/sync' && request.method === 'POST') return handleAccountSyncSave(request);
 
   if (path === '/api/login' && request.method === 'POST') return handleSignIn(request);
 

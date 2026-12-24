@@ -35,7 +35,11 @@ async function newPage(vp, scale = 1) {
 }
 async function boot(page) {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => (document.getElementById('statSongs')?.textContent || '').includes('5,7'), null, { timeout: 60000 });
+  await page.waitForFunction(() => {
+    if (typeof CAT_ORDER === 'undefined' || !Array.isArray(CAT_ORDER) || !CAT_ORDER.length) return false;
+    const first = SONGS[CAT_ORDER[0]];
+    return !!(first && Array.isArray(first.songs) && first.songs.length > 0);
+  }, null, { timeout: 60000 });
   await page.waitForFunction(() => !document.getElementById('bootLoader'), null, { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(500);
 }

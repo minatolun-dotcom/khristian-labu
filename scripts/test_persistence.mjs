@@ -42,7 +42,11 @@ try {
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await page.waitForFunction(() => {
+    if (typeof CAT_ORDER === 'undefined' || !Array.isArray(CAT_ORDER) || !CAT_ORDER.length) return false;
+    const first = SONGS[CAT_ORDER[0]];
+    return !!(first && Array.isArray(first.songs) && first.songs.length > 0);
+  }, null, { timeout: 30000 });
 
   const setup = await page.evaluate(async () => {
     const src = CAT_ORDER[0];
@@ -90,7 +94,12 @@ try {
     });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await page.waitForFunction(() => {
+    if (typeof songsReady === 'undefined' || songsReady !== true) return false;
+    if (typeof CAT_ORDER === 'undefined' || !Array.isArray(CAT_ORDER) || !CAT_ORDER.length) return false;
+    const first = SONGS[CAT_ORDER[0]];
+    return !!(first && Array.isArray(first.songs) && first.songs.length > 0);
+  }, null, { timeout: 30000 });
 
   const afterRefresh = await page.evaluate(({ id, src, dst }) => ({
     src: SONGS[src].songs.filter(s => s.id === id).length,
@@ -104,7 +113,12 @@ try {
   // Restore the captured backup and verify both the edit and chord chart come back.
   await page.evaluate(backup => { applyBackup(backup); }, setup.backup);
   await page.waitForTimeout(1600);
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await page.waitForFunction(() => {
+    if (typeof songsReady === 'undefined' || songsReady !== true) return false;
+    if (typeof CAT_ORDER === 'undefined' || !Array.isArray(CAT_ORDER) || !CAT_ORDER.length) return false;
+    const first = SONGS[CAT_ORDER[0]];
+    return !!(first && Array.isArray(first.songs) && first.songs.length > 0);
+  }, null, { timeout: 30000 });
   const afterRestore = await page.evaluate(({ id, src, dst }) => ({
     src: SONGS[src].songs.filter(s => s.id === id).length,
     dst: SONGS[dst].songs.filter(s => s.id === id).length,

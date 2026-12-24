@@ -21,7 +21,7 @@
   "vars": {
     "ENVIRONMENT": "staging",
     "BETTER_AUTH_URL": "https://api-staging.labu.lengkhawm.online",
-    "CORS_ORIGINS": "https://labu.lengkhawm.online,https://staging.labu.lengkhawm.online,https://localhost,capacitor://localhost,http://localhost:8791,http://127.0.0.1:8791",
+    "CORS_ORIGINS": "https://labu.lengkhawm.online,https://staging.labu.lengkhawm.online,https://localhost,capacitor://localhost,http://localhost:8791,http://127.0.0.1:8791,http://localhost:8080,http://127.0.0.1:8080",
     "ADMIN_EMAILS": "minatolun@gmail.com"
   },
   "routes": [

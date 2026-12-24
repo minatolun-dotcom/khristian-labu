@@ -23,6 +23,7 @@ const FILES = [
   'projection.js',
   'studio.js',
   'logo.png',
+  'favicon.png',
   'icon-192.png',
   'icon-512.png',
   'manifest.webmanifest',
@@ -31,6 +32,7 @@ const FILES = [
   'songs.json.gzip',
   'groups.json',
   'chords.json',
+  'chord-suggestions.json',
   'version.json',
 ];
 

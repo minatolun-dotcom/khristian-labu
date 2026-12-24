@@ -9,6 +9,20 @@ const { chromium } = require('playwright');
 import http from 'http'; import fs from 'fs'; import path from 'path';
 
 const ROOT = process.cwd();
+const CORPUS_DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'songs.json'), 'utf8'));
+const CORPUS = (() => {
+  const groups = Array.isArray(CORPUS_DATA.groups) ? CORPUS_DATA.groups : [];
+  let songCount = 0;
+  let bookCount = 0;
+  for (const group of groups) {
+    const books = Array.isArray(group.books) ? group.books : [];
+    bookCount += books.length;
+    for (const code of books) {
+      songCount += (CORPUS_DATA[code] && Array.isArray(CORPUS_DATA[code].songs)) ? CORPUS_DATA[code].songs.length : 0;
+    }
+  }
+  return { songLabel: songCount.toLocaleString('en-US'), bookCount, groupCount: groups.length };
+})();
 const MIME = { '.html': 'text/html', '.json': 'application/json', '.gzip': 'application/gzip', '.png': 'image/png', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
@@ -49,9 +63,15 @@ async function newPage(vp = { width: 1280, height: 800 }, extra = {}) {
   page.on('pageerror', e => allErrors.push('[' + currentSection + '] pageerror: ' + e.message.slice(0, 200) + ' | ' + (e.stack || '').split('\n').slice(1, 3).join(' ~ ')));
   return page;
 }
+async function waitCorpusCount(page, timeout = 30000) {
+  await page.waitForFunction(label => {
+    const shown = document.getElementById('statSongs')?.textContent || '';
+    return shown.includes(label) && !document.body.classList.contains('boot-loading');
+  }, CORPUS.songLabel, { timeout });
+}
 async function waitLoaded(page) {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await waitCorpusCount(page);
 }
 async function section(name, fn) {
   currentSection = name;
@@ -61,10 +81,33 @@ async function openReaderMenu(page) {
   await page.locator('#waFabWrap .wa-fab').click();
   await page.waitForSelector('#waMenu.open');
 }
+async function clickFirstVisible(page, selectors) {
+  for (const sel of selectors) {
+    const loc = page.locator(sel).first();
+    if (await loc.count() && await loc.isVisible()) { await loc.click(); return true; }
+  }
+  return false;
+}
+async function openSearch(page) {
+  const clicked = await clickFirstVisible(page, [
+    '#tabBar .tab[data-tab="search"]',
+    '.ns-search',
+    '#searchOpenBtn',
+    '#searchToggle',
+  ]);
+  if (!clicked) await page.evaluate(() => openSearchModal());
+  await page.waitForSelector('#searchModal.open');
+}
 async function openSettings(page) {
-  await page.locator('#menuBtn').click();
-  await page.waitForSelector('#sidebarModal.open');
-  await page.locator('#sidebarModal').locator('text=Settings').click();
+  const clicked = await clickFirstVisible(page, [
+    '.ns-tool[data-action="openSettingsThenClose"]',
+    '#tabBar .tab[data-tab="settings"]',
+    '#menuBtn',
+  ]);
+  if (!clicked) await page.evaluate(() => openSettings());
+  else if (await page.locator('#sidebarModal.open').count()) {
+    await page.locator('#sidebarModal').locator('text=Settings').click();
+  }
   await page.waitForSelector('#settingsView.active');
 }
 
@@ -72,10 +115,10 @@ async function openSettings(page) {
 await section('load & home', async () => {
   const page = await newPage();
   await waitLoaded(page);
-  ok('corpus loads (5,719)', (await page.textContent('#statSongs')).includes('5,7'));
-  ok('6 group cards', (await page.locator('#groupGrid .cat-card').count()) === 6);
+  ok('corpus loads (' + CORPUS.songLabel + ')', (await page.textContent('#statSongs')).includes(CORPUS.songLabel));
+  ok(CORPUS.groupCount + ' group cards', (await page.locator('#groupGrid .cat-card').count()) === CORPUS.groupCount);
   ok('home drops fav/recents shortcuts', (await page.locator('#favRecentRow').count()) === 0);
-  ok('stats books = 17 (books, not collections)', (await page.textContent('#statBooks')).trim() === '17');
+  ok('stats books = ' + CORPUS.bookCount + ' (books, not collections)', (await page.textContent('#statBooks')).trim() === String(CORPUS.bookCount));
   // group → category → list → detail
   await page.locator('#groupGrid .cat-card').first().click();
   await page.waitForSelector('#categoryGrid .cat-card');
@@ -279,8 +322,9 @@ await section('solfa tune tabs', async () => {
     .map(async p => (await fetch(p, { method: 'HEAD' })).status)));
   ok('both tune sheet files are served', files.every(s => s === 200), JSON.stringify(files));
   const headerGap = await page.evaluate(() => {
-    const h = document.querySelector('.song-detail-header').getBoundingClientRect();
-    const t = document.querySelector('.solfa-tunes').getBoundingClientRect();
+    const root = document.getElementById('songDetail');
+    const h = root.querySelector('.song-detail-header').getBoundingClientRect();
+    const t = root.querySelector('.solfa-tunes').getBoundingClientRect();
     return Math.round(t.top - h.bottom);
   });
   ok('solfa header rule has breathing room below it', headerGap >= 12, 'gap ' + headerGap);
@@ -416,8 +460,7 @@ await section('reader features', async () => {
   const page = await newPage();
   await waitLoaded(page);
   // open the longest song in the corpus (15 verses) via search from home (unscoped)
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   await page.locator('#searchModalInput').fill('pakai vannoi');
   await page.waitForTimeout(900);
   // the phrase also matches a shorter song's lyrics — click the title match (15 verses)
@@ -442,8 +485,7 @@ await section('reader features', async () => {
   await page.waitForTimeout(200);
   await page.goBack();
   await page.waitForSelector('#homeView.active');
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   await page.waitForSelector('#searchResults .song-item');
   await page.locator('#searchResults .song-item').nth(idx).click();
   await page.waitForSelector('#songDetail .verse');
@@ -480,8 +522,7 @@ await section('reader features', async () => {
   await page.keyboard.press('Escape').catch(() => {});
   await page.goBack();
   await page.waitForSelector('#homeView.active');
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   await page.waitForSelector('#searchResults .song-item');
   ok('wa fab hidden while search modal is open', !(await page.locator('#waFabWrap .wa-fab').isVisible()));
   // reader bottom bar: visible on a long song, lyrics stop above it, hides when nothing scrolls
@@ -565,8 +606,7 @@ await section('search', async () => {
   const page = await newPage();
   await waitLoaded(page);
   // scope: start from home so search covers everything
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   ok('desktop search opens a modal', await page.locator('#searchModal .search-modal').isVisible());
   await page.locator('#searchBookFilterWrap').click();
   await page.waitForSelector('#searchBookMenu:not([hidden])');
@@ -638,8 +678,7 @@ await section('search', async () => {
   await page.waitForSelector('#songGrid .song-item');
   const bookKey = await page.evaluate(() => currentCat);
   const bookLabel = await page.evaluate(key => SONGS[key].info.name, bookKey);
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   ok('in-book search hides the songbook picker', !(await page.locator('#searchBookFilterWrap').isVisible()));
   const pillText = (await page.locator('#searchScopePill').textContent() || '').trim();
   ok('in-book search shows a scoped book pill', pillText === bookLabel, pillText + ' vs ' + bookLabel);
@@ -656,8 +695,7 @@ await section('search', async () => {
   await page.locator('#searchResults .song-item').first().click();
   await page.waitForSelector('#songDetail .verse');
   ok('result click closes search modal', !(await page.locator('#searchModal').evaluate(el => el.classList.contains('open'))));
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   const detailPill = (await page.locator('#searchScopePill').textContent() || '').trim();
   ok('search from a scoped reader stays in that book', detailPill === bookLabel && !(await page.locator('#searchBookFilterWrap').isVisible()), detailPill);
   await page.locator('#searchModal .search-modal-cancel').click();
@@ -727,23 +765,20 @@ await section('playlists', async () => {
   await page.waitForTimeout(300);
   await page.locator('#playlistModalBody').getByText('E2E List').waitFor();
   await page.locator('#playlistModal').locator('button:has-text("Done")').click();
-  // open the Playlist page from the sidebar
-  await page.locator('#menuBtn').click();
-  await page.waitForSelector('#sidebarModal.open');
-  await page.locator('#sidebarModal .sidebar-item:has-text("Playlist")').click();
+  // open the Playlist page from the desktop shortcut
+  await page.locator('.ns-tool[title="Playlist"]').click();
   await page.waitForSelector('#songGrid .song-item');
   ok('playlist page shows the playlist', (await page.textContent('#songGrid')).includes('E2E List'));
   await page.locator('#songGrid .song-item').first().click();
   await page.waitForSelector('#songGrid .song-item');
   ok('playlist opens with 1 song', (await page.textContent('#songGrid')).includes(songTitle));
   // search is global now: the playlist song is found from anywhere, with no scope pill
-  await page.locator('#searchOpenBtn').click();
-  await page.waitForSelector('#searchModal.open');
+  await openSearch(page);
   await page.fill('#searchModalInput', songTitle.slice(0, 6));
   await page.waitForTimeout(900);
   const globalCount = await page.locator('#searchResults .song-item').count();
   const allScope = (await page.locator('#searchBookFilterLabel').textContent() || '').trim();
-  ok('search runs across all songbooks from a playlist', globalCount >= 1 && allScope === 'All songbooks' && !(await page.locator('#searchScopePill').isVisible()), 'scope=' + allScope + ' results=' + globalCount);
+  ok('search runs across all songbooks from a playlist', globalCount >= 1 && allScope === 'All labu' && !(await page.locator('#searchScopePill').isVisible()), 'scope=' + allScope + ' results=' + globalCount);
   // close the popup, then return to the playlist itself and rename
   await page.locator('#searchModal .search-modal-cancel').click();
   await page.waitForSelector('#searchModal:not(.open)', { state: 'attached' });
@@ -946,7 +981,8 @@ await section('reader font family', async () => {
   await page.waitForSelector('#songDetail .verse p');
   const family = () => page.evaluate(() => getComputedStyle(document.querySelector('#songDetail .verse p')).fontFamily);
   const baseFamily = await family();
-  ok('song text uses the default (Inter) font', baseFamily.includes('Inter'), baseFamily);
+  const bodyFamily = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+  ok('song text uses the default body font', baseFamily === bodyFamily, baseFamily + ' vs ' + bodyFamily);
   // settings has a font dropdown with a deep set of lyric fonts
   await openSettings(page);
   ok('settings has a font dropdown', await page.locator('#fontSelectBtn').isVisible());
@@ -960,12 +996,12 @@ await section('reader font family', async () => {
   ok('serif font applies to song text', serif.includes('Libre Baskerville'), serif);
   ok('serif choice persists in localStorage', (await page.evaluate(() => localStorage.getItem('labu-reader-family'))) === 'librebaskerville');
   ok('font dropdown reflects the active choice', (await page.locator('#fontSelectLabel').innerText()) === 'Libre Baskerville');
-  // switching back to Default restores Inter
+  // switching back to Default restores the body font
   await page.locator('#fontSelectBtn').click();
   await page.locator('#fontSelectMenu .font-dd-opt[data-value="default"]').click();
   await page.waitForTimeout(300);
   const def = await family();
-  ok('default font restores Inter', def.includes('Inter'), def);
+  ok('default font restores the body font', def === bodyFamily, def + ' vs ' + bodyFamily);
   ok('default choice persists in localStorage', (await page.evaluate(() => localStorage.getItem('labu-reader-family'))) === 'default');
   await page.close();
 });
@@ -1051,7 +1087,7 @@ await section('settings & backup', async () => {
 await section('home actions', async () => {
   const APK = 'https://github.com/minatolun-dotcom/khristian-labu/releases/latest/download/khristian-labu.apk';
   const REPO_URL = 'https://github.com/minatolun-dotcom/khristian-labu';
-  const check = async (vp, label) => {
+  const check = async (vp, label, expectVisible) => {
     const page = await newPage(vp);
     await waitLoaded(page);
     const a = await page.evaluate(() => {
@@ -1060,32 +1096,45 @@ await section('home actions', async () => {
       const repo = document.getElementById('homeRepoBtn');
       const grid = document.getElementById('groupGrid');
       const stats = document.querySelector('#homeView .hero .stats');
-      const box = wrap && wrap.getBoundingClientRect();
+      const rect = el => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+      };
       const svg = apk && apk.querySelector('svg');
       const gb = grid && grid.getBoundingClientRect();
+      const ab = rect(apk);
       return {
         display: wrap ? getComputedStyle(wrap).display : 'missing',
-        visible: !!box && box.width > 0 && box.height > 0 && box.top < innerHeight,
+        apk: ab,
+        repo: rect(repo),
         apkHref: apk && apk.getAttribute('href'),
         repoHref: repo && repo.getAttribute('href'),
-        icon: svg ? Math.round(svg.getBoundingClientRect().width) : 0,
-        belowGrid: !!box && !!gb && box.top >= gb.bottom - 1,
-        gap: box && gb ? Math.round(box.top - gb.bottom) : null,
+        apkLabel: apk ? apk.textContent.trim() : '',
+        repoLabel: repo ? repo.textContent.trim() : '',
+        iconsHidden: !svg || getComputedStyle(svg).display === 'none',
+        gap: ab && gb ? Math.round(ab.top - gb.bottom) : null,
         statsVisible: !!stats && stats.getBoundingClientRect().height > 0,
       };
     });
-    ok(label + ': APK + GitHub buttons show on the home page', a.visible && a.display !== 'none', JSON.stringify(a));
-    ok(label + ': buttons link to the APK asset and the repo', a.apkHref === APK && a.repoHref === REPO_URL, JSON.stringify(a));
-    ok(label + ': android + github icons render', a.icon >= 14, String(a.icon));
-    ok(label + ': buttons sit below the songbook list', a.belowGrid, JSON.stringify(a));
-    ok(label + ': buttons hug the songbook list', a.gap !== null && a.gap <= 40, String(a.gap));
-    if (label === 'desktop') ok('desktop: counters are removed', !a.statsVisible, JSON.stringify(a));
+    ok(label + ': links point to the APK asset and the repo', a.apkHref === APK && a.repoHref === REPO_URL, JSON.stringify(a));
+    if (expectVisible) {
+      ok(label + ': APK + GitHub action cells show on the home page',
+        !!a.apk && !!a.repo && a.apk.w > 0 && a.apk.h > 0 && a.repo.w > 0 && a.repo.h > 0 && a.apk.bottom <= vp.height,
+        JSON.stringify(a));
+      ok(label + ': action cells use text labels, not icons',
+        a.iconsHidden && /Download APK/i.test(a.apkLabel) && /GitHub/i.test(a.repoLabel), JSON.stringify(a));
+      ok(label + ': action cells sit below the songbook list', a.gap !== null && a.gap >= 0 && a.gap <= 40, String(a.gap));
+      if (label === 'desktop') ok('desktop: counters are removed', !a.statsVisible, JSON.stringify(a));
+    } else {
+      ok(label + ': desktop download footer is hidden in the phone layout',
+        a.display === 'none' && (!a.apk || a.apk.w === 0), JSON.stringify(a));
+    }
     await page.close();
   };
-  await check({ width: 1280, height: 800 }, 'desktop');
-  await check({ width: 390, height: 844 }, 'mobile');
-  // A tall phone leaves free space that the old grid auto-margin used to absorb.
-  await check({ width: 390, height: 1200 }, 'tall mobile');
+  await check({ width: 1280, height: 800 }, 'desktop', true);
+  await check({ width: 390, height: 844 }, 'mobile', false);
+  await check({ width: 390, height: 1200 }, 'tall mobile', false);
 
   // the markup itself ships hidden, so a JS failure inside the APK cannot show it
   const nojs = await browser.newPage({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
@@ -1854,7 +1903,7 @@ await section('reader pinch font', async () => {
   await waitLoaded(mp);
   await mp.evaluate(() => localStorage.removeItem('labu-reader-font'));
   await mp.reload({ waitUntil: 'domcontentloaded' });
-  await mp.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await waitCorpusCount(mp);
   await mp.locator('#groupGrid .cat-card').first().click();
   await mp.waitForSelector('#categoryGrid .cat-card');
   await mp.locator('#categoryGrid .cat-card').filter({ hasText: 'Biakna Late' }).first().click();
@@ -1918,7 +1967,7 @@ await section('pwa offline', async () => {
   // corpus is runtime-cached on the first SW-controlled fetch — reload once so the
   // fetch goes through the SW (the first load races SW activation), then check.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
+  await waitCorpusCount(page);
   // cache.put runs after the fetch resolves, so poll instead of racing it. This
   // waits on the app's own warm-up (which now waits for SW control); nothing here
   // fetches the corpus, so a regression on either side still fails.
@@ -1956,9 +2005,9 @@ await section('pwa offline', async () => {
   // offline reload still boots from IndexedDB
   await ctx.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 20000 }).catch(() => {});
+  await waitCorpusCount(page, 20000).catch(() => {});
   const offlineCount = await page.evaluate(() => document.getElementById('statSongs')?.textContent);
-  ok('offline reload still loads corpus (' + offlineCount + ')', !!offlineCount && offlineCount.includes('5,7'));
+  ok('offline reload still loads corpus (' + offlineCount + ')', !!offlineCount && offlineCount.includes(CORPUS.songLabel));
   await page.locator('#groupGrid .cat-card').first().click();
   await page.waitForSelector('#categoryGrid .cat-card', { timeout: 8000 });
   ok('offline browsing works (group → categories)', true);
@@ -1993,8 +2042,8 @@ await section('data failure', async () => {
   ok('retry button appears on load failure', retryVisible);
   // retry after the server recovers → corpus loads in place
   await page.locator('#retryDataBtn').click();
-  await page.waitForFunction(() => document.getElementById('statSongs')?.textContent.includes('5,7'), null, { timeout: 30000 });
-  ok('retry loads the corpus in place', (await page.textContent('#statSongs')).includes('5,7'));
+  await waitCorpusCount(page);
+  ok('retry loads the corpus in place', (await page.textContent('#statSongs')).includes(CORPUS.songLabel));
   await page.close();
   failServer.close();
 });

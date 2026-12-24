@@ -236,20 +236,44 @@ to the repository owner (or comments on the open one), because the workflow
 failure email is not timely. Labels: `backup-failure` and
 `restore-drill-failure`; close the issue when a run is green again.
 
-## Google sign-in (not configured yet)
+## Website Google sign-in and user sync
+
+The website Settings page shows an **Account** card when the cloud API is on
+(hidden inside the Android app). It signs normal users in with Google through
+Better Auth and syncs one private snapshot per user across devices: favourites,
+recents, open/search history, playlists, hidden songbooks, theme, font, accent,
+local song edits and chord charts.
+
+Routes:
+
+- `GET /api/account/config` → `{ google, sync }`
+- `GET /api/account/sync` → `{ version, data, updatedAt }` (session required)
+- `POST /api/account/sync` with `{ data, baseVersion }` → `{ version, updatedAt }`;
+  returns `409` with the latest snapshot when the version moved
+
+Run the app-owned migration before deploying:
+
+```sh
+npx wrangler d1 migrations apply labu-staging --remote --config workers/api/wrangler.jsonc
+# production
+npx wrangler d1 migrations apply labu-prod --remote --config workers/api/wrangler.prod.jsonc
+```
 
 No Google OAuth client credentials are present in this repository or `.env`.
-The Worker accepts them when supplied:
+The Worker enables the Google provider when both secrets are supplied:
 
 ```sh
 npx wrangler secret put GOOGLE_CLIENT_IDS --config workers/api/wrangler.jsonc
 npx wrangler secret put GOOGLE_CLIENT_SECRET --config workers/api/wrangler.jsonc
 ```
 
-`GOOGLE_CLIENT_IDS` is a comma-separated list with the web OAuth client first,
-then the Android client. Register both callback URLs —
+`GOOGLE_CLIENT_IDS` is a comma-separated list with the website client first
+(the first ID is the website button). Register both callback URLs —
 `https://api.labu.lengkhawm.online/api/auth/callback/google` and
 `https://api-staging.labu.lengkhawm.online/api/auth/callback/google` — as web
-redirect URIs, and the release signing SHA-1/SHA-256 as the Android client
-fingerprint. Until then, the allowlisted admin uses the email/password
-break-glass path.
+redirect URIs, plus any Android client ID and fingerprint for later. Also set
+the website origins in `CORS_ORIGINS` (already includes `https://labu.lengkhawm.online`
+and `https://staging.labu.lengkhawm.online`). Until the secrets are set, the card
+shows that Google sign-in is not configured and the allowlisted admin still uses
+the email/password break-glass path. Website login is live only after deploying
+the Worker and site with these secrets.

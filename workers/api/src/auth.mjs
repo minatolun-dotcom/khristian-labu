@@ -14,8 +14,10 @@ const googleClientIds = String(env.GOOGLE_CLIENT_IDS || '')
 if (!googleClientIds.length && env.GOOGLE_CLIENT_ID) googleClientIds.push(env.GOOGLE_CLIENT_ID);
 if (!googleClientIds.length && env.GOOGLE_ANDROID_CLIENT_ID) googleClientIds.push(env.GOOGLE_ANDROID_CLIENT_ID);
 
+export const googleAuthEnabled = googleClientIds.length > 0 && !!env.GOOGLE_CLIENT_SECRET;
+
 const socialProviders = {};
-if (googleClientIds.length && env.GOOGLE_CLIENT_SECRET) {
+if (googleAuthEnabled) {
   socialProviders.google = {
     // Better Auth accepts multiple audiences so the web OAuth client and the
     // Android ID-token client can both sign in to the same Worker.

@@ -31,7 +31,7 @@ function readJSON(key, fallback, valid) {
   } catch (e) { return fallback; }
 }
 let disabledGroups = readJSON('labu_disabled_groups', [], Array.isArray).filter(id => typeof id === 'string');
-function saveDisabledGroups() { localStorage.setItem('labu_disabled_groups', JSON.stringify(disabledGroups)); }
+function saveDisabledGroups() { localStorage.setItem('labu_disabled_groups', JSON.stringify(disabledGroups)); accountMarkDirty(); }
 function isGroupDisabled(id) { return disabledGroups.indexOf(id) !== -1; }
 function enabledGroups() { return GROUPS.filter(g => !isGroupDisabled(g.id)); }
 function enabledBookKeys() { return enabledGroups().flatMap(g => g.books || []); }
@@ -77,7 +77,7 @@ let recents = readJSON('labu_recents', [], Array.isArray).filter(id => typeof id
 let openHistory = readJSON('labu_open_history', null, Array.isArray);
 if (!Array.isArray(openHistory)) openHistory = recents.map(id => ({ id, t: null }));
 else openHistory = openHistory.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, t: Number(x.t) || null }));
-function saveOpenHistory() { localStorage.setItem('labu_open_history', JSON.stringify(openHistory)); }
+function saveOpenHistory() { localStorage.setItem('labu_open_history', JSON.stringify(openHistory)); accountMarkDirty(); }
 let playlists = readJSON('labu_playlists', [], Array.isArray).filter(p => p && typeof p.id === 'string' && Array.isArray(p.songs));
 let currentPlaylistId = null;
 let playlistEditMode = false;
@@ -93,12 +93,11 @@ function haptic(ms = 8) {
   _lastHapticAt = now;
   try { navigator.vibrate(Math.max(1, Math.min(30, ms))); } catch (_) {}
 }
-function savePlaylists() { localStorage.setItem('labu_playlists', JSON.stringify(playlists)); }
+function savePlaylists() { localStorage.setItem('labu_playlists', JSON.stringify(playlists)); accountMarkDirty(); }
 function _genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
 const SVG = {
   heart:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
-  heartFill:'<svg viewBox="0 0 24 24" fill="var(--warm)" stroke="var(--warm)" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   clock:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   list:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
   gear:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
@@ -204,6 +203,7 @@ async function init() {
   initAdminPullToRefresh();
   // approved-change sync: pull the layer, retry queued submissions, poll on focus
   cloudStart();
+  initAccount();
   // ponytail: Android hardware Back has no default handler -> app closes. Mirror web behavior:
   // single press closes overlay/search or goes back one in-app view; double press at root exits.
   const Cap = window.Capacitor;
@@ -634,22 +634,28 @@ function applyStruct(e) {
   if (e.op === 'addGroup') {
     const grp = e.song;
     if (!g.find(x => x.id === grp.id)) g.push({ id: grp.id, name: grp.name, desc: grp.desc || '', icon: grp.icon || '', books: grp.books.slice() });
-    (grp.bookDefs || []).forEach(b => { if (!SONGS[b.code]) SONGS[b.code] = { info: { name: b.name, description: b.desc || '', icon: b.icon || '' }, songs: [] }; });
+    (grp.bookDefs || []).forEach(b => { if (!Object.prototype.hasOwnProperty.call(SONGS, b.code)) SONGS[b.code] = { info: { name: b.name, description: b.desc || '', icon: b.icon || '' }, songs: [] }; });
   } else if (e.op === 'addBook') {
     const b = e.song;
-    if (!SONGS[b.code]) SONGS[b.code] = { info: { name: b.name, description: b.desc || '', icon: b.icon || '' }, songs: [] };
+    if (!Object.prototype.hasOwnProperty.call(SONGS, b.code)) SONGS[b.code] = { info: { name: b.name, description: b.desc || '', icon: b.icon || '' }, songs: [] };
     const grp = (SONGS.groups || []).find(x => x.id === b.group);
     if (grp && !grp.books.includes(b.code)) grp.books.push(b.code);
   } else if (e.op === 'renameGroup') {
     const grp = (SONGS.groups || []).find(x => x.id === e.id);
     if (grp) { grp.name = e.song.name; grp.desc = e.song.desc || ''; grp.icon = e.song.icon || ''; }
   } else if (e.op === 'renameBook') {
-    if (SONGS[e.id]) { SONGS[e.id].info.name = e.song.name; SONGS[e.id].info.description = e.song.desc || ''; SONGS[e.id].info.icon = e.song.icon || ''; }
+    if (Object.prototype.hasOwnProperty.call(SONGS, e.id) && SONGS[e.id] && SONGS[e.id].info) {
+      SONGS[e.id].info.name = e.song.name;
+      SONGS[e.id].info.description = e.song.desc || '';
+      SONGS[e.id].info.icon = e.song.icon || '';
+    }
   } else if (e.op === 'deleteBook') {
     const code = e.id;
-    delete SONGS[code];
-    (SONGS.groups || []).forEach(g => { const i = g.books.indexOf(code); if (i >= 0) g.books.splice(i, 1); });
-    purgeEdits(code);
+    if (Object.prototype.hasOwnProperty.call(SONGS, code)) {
+      delete SONGS[code];
+      (SONGS.groups || []).forEach(g => { const i = g.books.indexOf(code); if (i >= 0) g.books.splice(i, 1); });
+      purgeEdits(code);
+    }
   } else if (e.op === 'deleteGroup') {
     const grp = (SONGS.groups || []).find(x => x.id === e.id);
     if (grp) { grp.books.slice().forEach(c => { delete SONGS[c]; purgeEdits(c); }); SONGS.groups = SONGS.groups.filter(x => x.id !== e.id); }
@@ -668,13 +674,17 @@ function recordEdit(cat, song, op, from) {
   const edit = { id: song.id, cat: cat, op: op, song: song };
   if (from && from !== cat) edit.from = from;
   submitChange('song', edit);
-  return idbPut('edits', edit);
+  const done = idbPut('edits', edit);
+  done.then(() => accountMarkDirty(), () => {});
+  return done;
 }
 // Record a structural edit (songbook/book create/rename/delete) the same way.
 function recordStruct(id, op, payload) {
   const edit = { id: id, cat: null, op: op, song: payload };
   submitChange('struct', edit);
-  return idbPut('edits', edit);
+  const done = idbPut('edits', edit);
+  done.then(() => accountMarkDirty(), () => {});
+  return done;
 }
 
 // ─── REVIEW / SYNC UI (Admin account) ───
@@ -1555,6 +1565,7 @@ function reviewStructChangesHTML(proposal) {
   };
   const song = payload.song || {};
   const rows = [];
+  if (payload.id) rows.push('<div class="df-meta-row"><span class="df-meta-label">Target ID</span><span>' + esc(payload.id) + '</span></div>');
   if (song.name) rows.push('<div class="df-meta-row"><span class="df-meta-label">Name</span><ins>' + esc(song.name) + '</ins></div>');
   if (song.desc) rows.push('<div class="df-meta-row"><span class="df-meta-label">Description</span><ins>' + esc(song.desc) + '</ins></div>');
   if (Array.isArray(song.books)) rows.push('<div class="df-meta-row"><span class="df-meta-label">Books</span><span>' + esc(song.books.join(', ')) + '</span></div>');
@@ -2070,8 +2081,8 @@ function updateStats() {
   groups.forEach(g => (g.books || []).forEach(k => total += (SONGS[k]?.songs?.length || 0)));
   const s = total.toLocaleString();
   document.getElementById('statSongs').textContent = s;
-  // ponytail: GROUPS are collections (6); the "Songbooks" stat counts the actual
-  // books inside them (17) so the hero isn't misleading.
+  // GROUPS are collections; the "Songbooks" stat counts the actual books inside
+  // them so the hero isn't misleading.
   const books = groups.reduce((n, g) => n + ((g.books && g.books.length) || 0), 0);
   document.getElementById('statBooks').textContent = books;
   document.getElementById('heroDesc').textContent = s + ' laa and songs of faith';
@@ -2174,6 +2185,7 @@ function saveUserChordCharts() {
     const saved = {};
     USER_CHORD_IDS.forEach(id => { if (CHORD_CHARTS[id]) saved[id] = CHORD_CHARTS[id]; });
     localStorage.setItem('labu_chord_charts_v1', JSON.stringify(saved));
+    accountMarkDirty();
     return true;
   } catch (e) { return false; }
 }
@@ -2555,6 +2567,7 @@ function setReaderFamily(v){
   localStorage.setItem('labu-reader-family', v);
   document.documentElement.style.setProperty('--reader-family', READER_FAMILIES[v]);
   updateFontButtons(v);
+  accountMarkDirty();
 }
 const FONT_GROUPS = [
   { name:'Sans serif', keys:['default','outfit'] },
@@ -2695,6 +2708,7 @@ function setReaderFont(v) {
   localStorage.setItem('labu-reader-font', String(readerFont));
   applyReaderFontToReader(readerFont);
   updateReaderSizeUI();
+  accountMarkDirty();
   if (readerFont !== readerZoomFont) haptic(4);
   else if (Math.round(readerFont) !== prevPx) haptic(4);
 }
@@ -2993,6 +3007,7 @@ function toggleFav(songId) {
   if (idx === -1) favorites.push(songId); else favorites.splice(idx, 1);
   haptic(12);
   localStorage.setItem('labu_favs', JSON.stringify(favorites));
+  accountMarkDirty();
   delete _listCache['fav']; delete _listNodes['fav'];
   renderCategories();
   renderFavRecents();
@@ -3041,6 +3056,7 @@ function addRecent(songId) {
   recents.unshift(songId);
   if (recents.length > 20) recents.length = 20;
   localStorage.setItem('labu_recents', JSON.stringify(recents));
+  accountMarkDirty();
 }
 
 function recordOpen(songId) {
@@ -6050,24 +6066,6 @@ function songToText(id, songOverride) {
   return lines.join('\n\n');
 }
 
-async function shareSong(id, songOverride) {
-  const song = songOverride || currentList.find(s => s.id === id) || findSongById(id);
-  const text = songToText(id, song);
-  const shareData = { title: song ? (song.title || 'Song') : 'Song', text, dialogTitle: 'Share song' };
-  // ponytail: native Capacitor Share opens the Android sheet; fall back to web share, then clipboard.
-  const cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
-  if (cap && cap.share) {
-    try { await cap.share(shareData); return; } catch (_) {}
-  }
-  if (navigator.share) {
-    try { await navigator.share(shareData); return; } catch (_) {}
-  }
-  if (navigator.clipboard) {
-    try { await navigator.clipboard.writeText(text);  return; }
-    catch (e) {}
-  }
-}
-
 // ─── SEARCH ───
 // ponytail: precompute normalized fields once (after load) so every keystroke scan
 // avoids re-normalizing the whole corpus — the single biggest search speedup.
@@ -6296,6 +6294,7 @@ function pushSearchHistory(q) {
   searchHistory.unshift(q);
   if (searchHistory.length > 8) searchHistory = searchHistory.slice(0, 8);
   localStorage.setItem('labu_search_history', JSON.stringify(searchHistory));
+  accountMarkDirty();
 }
 function runRecentSearch(q) {
   const input = document.getElementById('searchModalInput');
@@ -6431,6 +6430,7 @@ function clearSearchHistory() {
   searchHistory = [];
   pendingSearchQuery = '';
   localStorage.removeItem('labu_search_history');
+  accountMarkDirty();
   renderRecentSearch();
 }
 function renderRecentSearch() {
@@ -6516,6 +6516,7 @@ function setTheme(mode) {
     applyTheme();
     renderGroups();
     renderSidebarGroups();
+    accountMarkDirty();
   };
   if (reduce || curLight === nextLight || !document.body || typeof document.startViewTransition !== 'function') {
     commit();
@@ -6677,6 +6678,7 @@ function applyAccent(name) {
 function setAccent(name) {
   const chosen = applyAccent(name);
   localStorage.setItem('labu-accent', chosen);
+  accountMarkDirty();
 }
 
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
@@ -8251,6 +8253,7 @@ function clearOpenHistory() {
   openHistory = []; saveOpenHistory();
   // the home "Recently Viewed" card is the short version of this list — clear it too.
   recents = []; localStorage.setItem('labu_recents', JSON.stringify(recents));
+  accountMarkDirty();
   delete _listCache['history']; delete _listNodes['history'];
   openHistoryPage(false);
 }
@@ -8659,6 +8662,7 @@ function resetLocalEdits() {
     try { localStorage.removeItem('labu_chord_charts_v1'); } catch (e) {}
     USER_CHORD_IDS.forEach(id => delete CHORD_CHARTS[id]); USER_CHORD_IDS.clear();
     try { const db = await _idbOpen(); const tx = db.transaction(['cache','edits'], 'readwrite'); tx.objectStore('cache').clear(); tx.objectStore('edits').clear(); } catch(e) {}
+    accountMarkDirty();
     closeModal('confirmModal');
     setTimeout(() => location.reload(), 800);
   };
@@ -8666,14 +8670,35 @@ function resetLocalEdits() {
 
 // ─── BACKUP / RESTORE (no accounts — a backup file is the only way to move
 // favorites, playlists, edits and settings between devices or recover from a wipe) ───
+const UNSAFE_BACKUP_IDS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 function isSafeBackupId(v) {
-  return typeof v === 'string' && /^[A-Za-z0-9&_.-]{1,160}$/.test(v)
-    && v !== '__proto__' && v !== 'constructor' && v !== 'prototype';
+  return typeof v === 'string' && /^[A-Za-z0-9&_.-]{1,160}$/.test(v) && !UNSAFE_BACKUP_IDS.has(v);
+}
+function isChordSpec(spec) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
+  if (typeof spec.ch !== 'string' || !spec.ch.trim() || spec.ch.length > 24) return false;
+  if (spec.at == null) return Number.isInteger(spec.pos) && spec.pos >= 0 && spec.pos <= 100000;
+  return typeof spec.at === 'number' && Number.isFinite(spec.at);
+}
+function isChordLine(line) {
+  return Array.isArray(line) && line.length <= 200 && line.every(isChordSpec);
 }
 function isSafeChart(c) {
-  return !!(c && typeof c === 'object' && Array.isArray(c.lines)
-    && (c.verseLines == null || (Array.isArray(c.verseLines) && c.verseLines.every(Array.isArray)))
-    && (c.chords == null || Array.isArray(c.chords)));
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+  if (!Array.isArray(c.lines) || c.lines.length > 200 || !c.lines.every(isChordLine)) return false;
+  if (c.verseLines != null && (!Array.isArray(c.verseLines) || c.verseLines.length > 200
+    || !c.verseLines.every(verse => Array.isArray(verse) && verse.length <= 200 && verse.every(isChordLine)))) return false;
+  if (c.chords != null && (!Array.isArray(c.chords) || c.chords.length > 500
+    || !c.chords.every(name => name == null || (typeof name === 'string' && name.length <= 24)))) return false;
+  if (c.key != null && (typeof c.key !== 'string' || c.key.length > 32)) return false;
+  if (c.verses != null && (typeof c.verses !== 'number' || !Number.isFinite(c.verses) || c.verses < 0 || c.verses > 200)) return false;
+  return true;
+}
+function isSafeStructName(v) {
+  return typeof v === 'string' && !!v.trim() && v.length <= 200;
+}
+function isOptionalStructText(v, max) {
+  return v == null || (typeof v === 'string' && v.length <= max);
 }
 function isSafeEdit(e) {
   if (!e || typeof e !== 'object' || !isSafeBackupId(e.id)) return false;
@@ -8683,6 +8708,11 @@ function isSafeEdit(e) {
   } else if (!isSafeBackupId(e.cat) || (e.op !== 'update' && e.op !== 'delete')) return false;
   if (e.from != null && !isSafeBackupId(e.from)) return false;
   if (!e.song || typeof e.song !== 'object' || Array.isArray(e.song)) return false;
+  if (e.cat === null) {
+    const nameRequired = e.op === 'addGroup' || e.op === 'addBook' || e.op === 'renameGroup' || e.op === 'renameBook';
+    if (nameRequired ? !isSafeStructName(e.song.name) : (e.song.name != null && !isSafeStructName(e.song.name))) return false;
+    if (!isOptionalStructText(e.song.desc, 2000) || !isOptionalStructText(e.song.icon, 100)) return false;
+  }
   if (e.cat !== null) {
     if (!isSafeBackupId(e.song.id) || e.song.id !== e.id) return false;
     if (e.op === 'update') {
@@ -8696,7 +8726,8 @@ function isSafeEdit(e) {
   }
   if (e.op === 'addGroup') {
     return isSafeBackupId(e.song.id) && Array.isArray(e.song.books) && e.song.books.every(isSafeBackupId)
-      && (e.song.bookDefs == null || (Array.isArray(e.song.bookDefs) && e.song.bookDefs.every(b => b && isSafeBackupId(b.code))));
+      && (e.song.bookDefs == null || (Array.isArray(e.song.bookDefs) && e.song.bookDefs.every(b => b && isSafeBackupId(b.code)
+        && isSafeStructName(b.name) && isOptionalStructText(b.desc, 2000) && isOptionalStructText(b.icon, 100))));
   }
   if (e.op === 'addBook') return isSafeBackupId(e.song.code) && isSafeBackupId(e.song.group);
   return true;
@@ -8709,6 +8740,8 @@ function isValidBackup(data) {
   if (data.playlists != null && (!Array.isArray(data.playlists) || !data.playlists.every(p => p && isSafeBackupId(p.id) && typeof p.name === 'string' && Array.isArray(p.songs) && p.songs.every(x => typeof x === 'string')))) return false;
   if (data.edits != null && (!Array.isArray(data.edits) || !data.edits.every(isSafeEdit))) return false;
   if (data.chordCharts != null && (typeof data.chordCharts !== 'object' || Array.isArray(data.chordCharts) || !Object.entries(data.chordCharts).every(([id, c]) => isSafeBackupId(id) && isSafeChart(c)))) return false;
+  if (data.openHistory != null && (!Array.isArray(data.openHistory) || !data.openHistory.every(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && x.id.length <= 200 && (x.t == null || typeof x.t === 'number')))) return false;
+  if (data.accent != null && (typeof data.accent !== 'string' || !/^[a-z]{1,40}$/.test(data.accent))) return false;
   if (data.readerFont != null && typeof data.readerFont !== 'number') return false;
   if (data.readerLH != null && typeof data.readerLH !== 'number') return false;
   return true;
@@ -8722,9 +8755,10 @@ async function buildBackupPayload() {
     app: 'khristian-labu',
     version: APP_VERSION,
     exportedAt: new Date().toISOString(),
-    favorites, recents, playlists, searchHistory, disabledGroups,
+    favorites, recents, openHistory, playlists, searchHistory, disabledGroups,
     theme: localStorage.getItem('labu-theme') || 'system',
     readerFont, readerLH, readerFamily,
+    accent: localStorage.getItem('labu-accent') || '',
     edits, chordCharts
   };
 }
@@ -8751,6 +8785,10 @@ async function applyBackup(data) {
     localStorage.setItem('labu_favs', JSON.stringify(favorites));
     recents = Array.isArray(data.recents) ? data.recents.slice() : [];
     localStorage.setItem('labu_recents', JSON.stringify(recents));
+    openHistory = Array.isArray(data.openHistory)
+      ? data.openHistory.filter(x => x && typeof x.id === 'string' && (x.t == null || typeof x.t === 'number')).map(x => ({ id: x.id, t: Number(x.t) || 0 })).slice(0, 2000)
+      : [];
+    localStorage.setItem('labu_open_history', JSON.stringify(openHistory));
     playlists = Array.isArray(data.playlists) ? data.playlists.slice() : [];
     savePlaylists();
     searchHistory = Array.isArray(data.searchHistory) ? data.searchHistory.slice() : [];
@@ -8761,6 +8799,8 @@ async function applyBackup(data) {
     if (data.readerFont != null) localStorage.setItem('labu-reader-font', data.readerFont);
     if (data.readerLH != null) localStorage.setItem('labu-reader-lh', data.readerLH);
     if (data.readerFamily) localStorage.setItem('labu-reader-family', data.readerFamily);
+    if (data.accent) localStorage.setItem('labu-accent', data.accent);
+    else if (data.accent === '') localStorage.removeItem('labu-accent');
     if (data.chordCharts) {
       USER_CHORD_IDS.forEach(id => delete CHORD_CHARTS[id]);
       USER_CHORD_IDS.clear();
@@ -8773,9 +8813,594 @@ async function applyBackup(data) {
     tx.objectStore('edits').clear();
     (data.edits || []).forEach(e => { if (e && e.id) tx.objectStore('edits').put(e); });
     await new Promise(res => { tx.oncomplete = res; tx.onerror = res; tx.onabort = res; });
+    accountMarkDirty();
     setTimeout(() => location.reload(), 900);
   } catch (e) {  }
 }
+
+// ─── WEBSITE ACCOUNT + CROSS-DEVICE SYNC ───
+// Normal users sign in with Google (Better Auth on the Worker). The account card
+// is hidden in the Capacitor app and when the cloud API is disabled. One private
+// snapshot per user is versioned; local changes push after a short debounce and
+// changes from another device pull on login, on focus and on a 60s poll.
+const ACCOUNT_KEY_USER = 'labu_account_user';
+const ACCOUNT_KEY_VERSION = 'labu_account_version';
+const ACCOUNT_KEY_DIRTY = 'labu_account_dirty';
+const ACCOUNT_KEY_CHANGED = 'labu_account_changed';
+const ACCOUNT_KEY_SIGNED_OUT = 'labu_account_signed_out';
+const ACCOUNT_GOOGLE_G = '<svg class="account-google-g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.13 2.73-2.38 3.58v3h3.86c2.26-2.09 3.54-5.17 3.54-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.23 0 10.06 0 12s.47 3.77 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/></svg>';
+let accountLoading = true;
+let accountSignedIn = false;
+let accountUser = null;
+let accountGoogleEnabled = false;
+let accountError = '';
+let accountConfigError = '';
+let accountSyncState = 'idle';
+let accountLastSyncAt = 0;
+let accountApplyingRemote = false;
+let accountListenersBound = false;
+let accountReturnPending = false;
+let _accountSyncTimer = null;
+let _accountSyncPromise = null;
+
+function accountUserCache(u) {
+  if (!u || typeof u.id !== 'string' || !u.id || u.id.length > 128) return null;
+  return { id: u.id, name: String(u.name || '').slice(0, 200), email: String(u.email || '').slice(0, 320) };
+}
+function readCachedAccountUser() {
+  try { return accountUserCache(JSON.parse(localStorage.getItem(ACCOUNT_KEY_USER) || 'null')); } catch (e) { return null; }
+}
+function writeCachedAccountUser(u) {
+  try {
+    if (u) localStorage.setItem(ACCOUNT_KEY_USER, JSON.stringify(accountUserCache(u)));
+    else localStorage.removeItem(ACCOUNT_KEY_USER);
+  } catch (e) {}
+}
+function accountDirtyNow() { try { return localStorage.getItem(ACCOUNT_KEY_DIRTY) === '1'; } catch (e) { return false; } }
+function accountChangedAt() { try { return Number(localStorage.getItem(ACCOUNT_KEY_CHANGED)) || 0; } catch (e) { return 0; } }
+function accountSetVersion(v) { try { localStorage.setItem(ACCOUNT_KEY_VERSION, String(Number(v) || 0)); } catch (e) {} }
+function accountClearDirty(ifUnchangedSince) {
+  try {
+    const current = localStorage.getItem(ACCOUNT_KEY_CHANGED) || '';
+    if (ifUnchangedSince !== undefined && current !== ifUnchangedSince) return false;
+    localStorage.removeItem(ACCOUNT_KEY_DIRTY);
+    localStorage.removeItem(ACCOUNT_KEY_CHANGED);
+    return true;
+  } catch (e) { return false; }
+}
+function accountInitials(u) {
+  const name = String((u && u.name) || '').trim();
+  const parts = name.split(/\s+/).filter(Boolean);
+  let out = parts.slice(0, 2).map(p => p[0]).join('');
+  if (!out) out = String((u && u.email) || '?')[0] || '?';
+  return out.toUpperCase().slice(0, 2);
+}
+function accountSyncStatusText() {
+  if (accountSyncState === 'syncing') return 'Syncing…';
+  if (accountSyncState === 'error') return 'Sync failed';
+  if (accountSyncState === 'pending' || accountDirtyNow()) return 'Waiting to sync';
+  if (accountSyncState === 'synced') return 'Synced';
+  return 'Ready to sync';
+}
+function accountSyncDotClass() {
+  if (accountSyncState === 'syncing') return ' is-busy';
+  if (accountSyncState === 'error') return ' is-error';
+  if (accountSyncState === 'pending' || accountDirtyNow()) return ' is-busy';
+  if (accountSyncState === 'synced') return ' is-ok';
+  return '';
+}
+function accountSyncErrorText(e) {
+  if (e && e.message === 'LOCAL_TOO_LARGE') return 'This device has too much local data to sync.';
+  if (e && e.status === 401) return 'Your session expired. Sign in again.';
+  if (e && e.cloudUnreachable) return 'Cannot reach the account service. Your changes stay on this device.';
+  if (e && e.status === 409) return 'Sync conflicted. Try again.';
+  return 'Could not sync right now. Your changes stay on this device.';
+}
+function accountSignInErrorText(e) {
+  if (e && (e.status === 404 || e.status === 400)) return 'Google sign-in is not set up on this server yet.';
+  if (e && e.cloudUnreachable) return 'Cannot reach the account service. Check your connection.';
+  return 'Could not start Google sign-in. Try again.';
+}
+function accountReturnUrl() {
+  const url = new URL(location.href);
+  url.search = '?account=1';
+  url.hash = '';
+  return url.toString();
+}
+
+function renderAccountCard() {
+  const body = document.getElementById('accountCardBody');
+  const section = document.getElementById('accountSection');
+  if (!body || !section) return;
+  if (!CLOUD_ON || isNativeApp()) { section.classList.add('is-hidden'); return; }
+  section.classList.remove('is-hidden');
+  if (accountLoading) {
+    body.innerHTML = '<div class="glass-card settings-panel account-card">'
+      + '<div class="sc-head"><span class="sc-ic">' + ADMIN_USERS + '</span><span>Account</span></div>'
+      + '<div class="admin-account-loading"><span class="btn-spinner" aria-hidden="true"></span><span>Checking account…</span></div>'
+      + '</div>';
+    return;
+  }
+  if (!accountSignedIn) {
+    const unavailable = !accountGoogleEnabled;
+    const help = unavailable
+      ? '<p class="account-help">' + esc(accountConfigError || 'Google sign-in is not available on this server yet.') + '</p>'
+      : '<p class="account-help">Your favourites, playlists, history, theme and edits stay in step on every device you sign in on.</p>';
+    const btn = unavailable
+      ? '<button class="btn btn-primary btn-block account-google-btn" type="button" disabled>' + ACCOUNT_GOOGLE_G + '<span>Sign in with Google</span></button>'
+      : '<button class="btn btn-primary btn-block account-google-btn" type="button" data-action="accountGoogleSignIn" id="accountGoogleBtn">' + ACCOUNT_GOOGLE_G + '<span>Sign in with Google</span></button>';
+    const retry = accountError || accountConfigError
+      ? '<button class="btn btn-ghost btn-block account-retry-btn" type="button" data-action="accountRetry">Try again</button>'
+      : '';
+    body.innerHTML = '<div class="glass-card settings-panel account-card">'
+      + '<div class="sc-head"><span class="sc-ic">' + ADMIN_USERS + '</span><span>Sync across devices</span></div>'
+      + help + btn + retry
+      + '<div class="cloud-err" role="alert">' + esc(accountError) + '</div>'
+      + '</div>';
+    return;
+  }
+  const u = accountUser || {};
+  const err = accountError
+    ? '<div class="cloud-err" role="alert">' + esc(accountError) + '</div>'
+    : '<p class="account-help">Changes sync automatically in the background.</p>';
+  body.innerHTML = '<div class="glass-card settings-panel account-card">'
+    + '<div class="sc-head"><span class="sc-ic">' + ADMIN_USERS + '</span><span>Sync across devices</span></div>'
+    + '<div class="admin-account-head">'
+    +   '<span class="account-avatar" aria-hidden="true">' + esc(accountInitials(u)) + '</span>'
+    +   '<div class="account-copy"><span class="admin-account-email">' + esc(u.name || 'Google account') + '</span>'
+    +   (u.email ? '<span class="account-email">' + esc(u.email) + '</span>' : '') + '</div>'
+    + '</div>'
+    + '<div class="account-sync-row"><span class="account-sync-status"><span class="account-sync-dot' + accountSyncDotClass() + '" aria-hidden="true"></span>' + accountSyncStatusText() + '</span></div>'
+    + err
+    + '<div class="account-actions">'
+    +   '<button class="btn btn-ghost account-sync-btn" type="button" data-action="accountSyncNow"' + (accountSyncState === 'syncing' ? ' disabled' : '') + '>' + ADMIN_SYNC + '<span>' + (accountSyncState === 'syncing' ? 'Syncing…' : 'Sync now') + '</span></button>'
+    +   '<button class="admin-icon-btn admin-icon-btn-out account-signout-btn" type="button" data-action="accountSignOut" aria-label="Sign out" title="Sign out">' + ADMIN_SIGNOUT + '</button>'
+    + '</div>'
+    + '</div>';
+}
+
+function accountMergeList(remote, local) {
+  const out = [], seen = new Set();
+  [...(remote || []), ...(local || [])].forEach(x => {
+    if (typeof x === 'string' && !seen.has(x)) { seen.add(x); out.push(x); }
+  });
+  return out;
+}
+function accountMergePlaylists(remote, local) {
+  const byId = new Map();
+  [...(remote || []), ...(local || [])].forEach(p => {
+    if (p && typeof p.id === 'string') byId.set(p.id, { id: p.id, name: String(p.name || ''), songs: Array.isArray(p.songs) ? p.songs.filter(x => typeof x === 'string') : [] });
+  });
+  return [...byId.values()];
+}
+function accountMergeOpenHistory(remote, local) {
+  const byId = new Map();
+  [...(remote || []), ...(local || [])].forEach(x => {
+    if (!x || typeof x.id !== 'string') return;
+    const t = Number(x.t) || 0;
+    if (!byId.has(x.id) || t > byId.get(x.id)) byId.set(x.id, t);
+  });
+  return [...byId.entries()].map(([id, t]) => ({ id, t })).sort((a, b) => b.t - a.t).slice(0, 2000);
+}
+function accountMergeById(remote, local) {
+  const byId = new Map();
+  [...(remote || []), ...(local || [])].forEach(e => {
+    if (e && typeof e.id === 'string') byId.set(e.id, e);
+  });
+  return [...byId.values()];
+}
+function mergeAccountSyncData(local, remote) {
+  return {
+    app: 'khristian-labu',
+    version: local.version || remote.version || APP_VERSION,
+    favorites: accountMergeList(remote.favorites, local.favorites),
+    recents: accountMergeList(remote.recents, local.recents).slice(0, 20),
+    openHistory: accountMergeOpenHistory(remote.openHistory, local.openHistory),
+    playlists: accountMergePlaylists(remote.playlists, local.playlists),
+    searchHistory: accountMergeList(local.searchHistory, remote.searchHistory).slice(0, 8),
+    disabledGroups: accountMergeList(remote.disabledGroups, local.disabledGroups),
+    theme: remote.theme || local.theme || 'system',
+    readerFont: remote.readerFont != null ? remote.readerFont : local.readerFont,
+    readerLH: remote.readerLH != null ? remote.readerLH : local.readerLH,
+    readerFamily: remote.readerFamily || local.readerFamily || 'default',
+    accent: remote.accent || local.accent || '',
+    edits: accountMergeById(remote.edits, local.edits),
+    chordCharts: Object.assign({}, remote.chordCharts || {}, local.chordCharts || {}),
+  };
+}
+function accountEditMap(edits) {
+  const m = new Map();
+  (Array.isArray(edits) ? edits : []).forEach(e => {
+    if (e && typeof e.id === 'string') m.set(e.id, JSON.stringify(e));
+  });
+  return m;
+}
+function accountSameEdits(a, b) {
+  const ma = accountEditMap(a), mb = accountEditMap(b);
+  if (ma.size !== mb.size) return false;
+  for (const [id, value] of ma) { if (mb.get(id) !== value) return false; }
+  return true;
+}
+
+// Apply a validated remote snapshot without reloading for favourites, playlists,
+// history, settings or chord charts. Song edits need the boot replay, so report
+// that a reload is needed while everything else changes live.
+async function applyAccountSyncData(data) {
+  if (!isValidBackup(data)) throw new Error('invalid sync data');
+  accountApplyingRemote = true;
+  let needsReload = false;
+  try {
+    favorites = data.favorites.slice();
+    localStorage.setItem('labu_favs', JSON.stringify(favorites));
+    if (Array.isArray(data.recents)) {
+      recents = data.recents.slice();
+      localStorage.setItem('labu_recents', JSON.stringify(recents));
+    }
+    if (Array.isArray(data.openHistory)) {
+      openHistory = data.openHistory.filter(x => x && typeof x.id === 'string' && (x.t == null || typeof x.t === 'number'))
+        .map(x => ({ id: x.id, t: Number(x.t) || 0 })).slice(0, 2000);
+      localStorage.setItem('labu_open_history', JSON.stringify(openHistory));
+    }
+    if (Array.isArray(data.playlists)) {
+      playlists = data.playlists.map(p => ({ id: p.id, name: p.name, songs: (p.songs || []).slice() }));
+      localStorage.setItem('labu_playlists', JSON.stringify(playlists));
+    }
+    if (Array.isArray(data.searchHistory)) {
+      searchHistory = data.searchHistory.slice();
+      localStorage.setItem('labu_search_history', JSON.stringify(searchHistory));
+    }
+    if (Array.isArray(data.disabledGroups)) {
+      disabledGroups = data.disabledGroups.filter(id => typeof id === 'string');
+      localStorage.setItem('labu_disabled_groups', JSON.stringify(disabledGroups));
+    }
+    if (data.theme) localStorage.setItem('labu-theme', data.theme);
+    if (data.readerFont != null) setReaderFont(data.readerFont);
+    if (data.readerLH != null) {
+      readerLH = Math.max(1, Math.min(3, Number(data.readerLH) || 1.2));
+      localStorage.setItem('labu-reader-lh', String(readerLH));
+    }
+    if (data.readerFamily && READER_FAMILIES[data.readerFamily]) setReaderFamily(data.readerFamily);
+    if (typeof data.accent === 'string') {
+      if (data.accent && ACCENTS.some(a => a.id === data.accent)) localStorage.setItem('labu-accent', data.accent);
+      else if (!data.accent) localStorage.removeItem('labu-accent');
+    }
+    applyTheme();
+    renderAccentSwatches();
+    if (data.chordCharts) {
+      USER_CHORD_IDS.forEach(id => delete CHORD_CHARTS[id]);
+      USER_CHORD_IDS.clear();
+      const saved = {};
+      Object.entries(data.chordCharts).forEach(([id, chart]) => { CHORD_CHARTS[id] = chart; USER_CHORD_IDS.add(id); saved[id] = chart; });
+      localStorage.setItem('labu_chord_charts_v1', JSON.stringify(saved));
+    }
+    if (Array.isArray(data.edits)) {
+      let previous = [];
+      try { previous = await idbGetAll('edits'); } catch (e) {}
+      needsReload = !accountSameEdits(previous, data.edits);
+      try {
+        const db = await _idbOpen();
+        const tx = db.transaction('edits', 'readwrite');
+        tx.objectStore('edits').clear();
+        data.edits.forEach(e => { if (e && e.id) tx.objectStore('edits').put(e); });
+        await new Promise(res => { tx.oncomplete = res; tx.onerror = res; tx.onabort = res; });
+      } catch (e) {}
+    }
+    _listCache = {}; _listNodes = {}; _renderedListKey = null;
+    _catNodes = {}; _catGroup = null;
+    renderGroups();
+    renderFavRecents();
+    renderRecentSearch();
+    renderSidebarGroups();
+    if (currentView === 'settings') renderSongbookPrefs();
+  } finally { accountApplyingRemote = false; }
+  return needsReload;
+}
+
+async function pushAccountSnapshot(payload, baseVersion, startedChanged, retry) {
+  if (JSON.stringify(payload).length > 480000) throw new Error('LOCAL_TOO_LARGE');
+  let saved;
+  try {
+    saved = await accountReq('/api/account/sync', { body: { data: payload, baseVersion } });
+  } catch (e) {
+    if (e && e.status === 409 && e.data && e.data.data && isValidBackup(e.data.data)) {
+      const serverVersion = Number(e.data.version) || 0;
+      const serverAt = Number(e.data.updatedAt) || 0;
+      if (!retry && accountChangedAt() >= serverAt) return pushAccountSnapshot(payload, serverVersion, startedChanged, true);
+      const needsReload = await applyAccountSyncData(e.data.data);
+      accountSetVersion(serverVersion);
+      const cleared = accountClearDirty(startedChanged);
+      accountLastSyncAt = Date.now();
+      accountSyncState = cleared ? 'synced' : 'pending';
+      if (!cleared) scheduleAccountSync(900);
+      accountError = '';
+      renderAccountCard();
+      if (needsReload) location.reload();
+      return { conflictPulled: true, needsReload };
+    }
+    throw e;
+  }
+  accountSetVersion(Number(saved && saved.version) || 0);
+  const cleared = accountClearDirty(startedChanged);
+  accountLastSyncAt = Date.now();
+  accountSyncState = cleared ? 'synced' : 'pending';
+  if (!cleared) scheduleAccountSync(900);
+  accountError = '';
+  renderAccountCard();
+  return { ok: true, cleared };
+}
+
+async function buildAccountSyncPayload() {
+  return buildBackupPayload();
+}
+
+async function accountSyncOnce(opts) {
+  const startedChanged = localStorage.getItem(ACCOUNT_KEY_CHANGED) || '';
+  try {
+    const remote = await accountReq('/api/account/sync');
+    const remoteVersion = Number(remote && remote.version) || 0;
+    const remoteData = remote && remote.data;
+    const remoteAt = Number(remote && remote.updatedAt) || 0;
+    const dirty = accountDirtyNow();
+    const localVersion = Number(localStorage.getItem(ACCOUNT_KEY_VERSION) || 0);
+    const localChanged = accountChangedAt();
+
+    if (opts.firstLink) {
+      if (!remoteData) {
+        const payload = await buildAccountSyncPayload();
+        await pushAccountSnapshot(payload, 0, startedChanged, false);
+        return true;
+      }
+      if (!isValidBackup(remoteData)) throw new Error('invalid sync data');
+      const localPayload = await buildAccountSyncPayload();
+      const merged = mergeAccountSyncData(localPayload, remoteData);
+      const beforeStart = localStorage.getItem(ACCOUNT_KEY_CHANGED) || '';
+      const pushed = await pushAccountSnapshot(merged, remoteVersion, beforeStart, false);
+      if (pushed && pushed.conflictPulled) return true;
+      let needsReload = false;
+      if (!accountDirtyNow()) needsReload = await applyAccountSyncData(merged);
+      accountLastSyncAt = Date.now();
+      if (!accountDirtyNow()) accountSyncState = 'synced';
+      renderAccountCard();
+      if (needsReload) location.reload();
+      return true;
+    }
+
+    if (!remoteData) {
+      const payload = await buildAccountSyncPayload();
+      await pushAccountSnapshot(payload, remoteVersion, startedChanged, false);
+      return true;
+    }
+    if (!isValidBackup(remoteData)) throw new Error('invalid sync data');
+    if (dirty) {
+      if (localVersion === remoteVersion || localChanged >= remoteAt) {
+        const payload = await buildAccountSyncPayload();
+        await pushAccountSnapshot(payload, remoteVersion, startedChanged, false);
+      } else {
+        const needsReload = await applyAccountSyncData(remoteData);
+        accountSetVersion(remoteVersion);
+        const cleared = accountClearDirty(startedChanged);
+        accountLastSyncAt = Date.now();
+        accountSyncState = cleared ? 'synced' : 'pending';
+        if (!cleared) scheduleAccountSync(900);
+        accountError = '';
+        renderAccountCard();
+        if (needsReload) location.reload();
+      }
+    } else if (localVersion !== remoteVersion) {
+      const needsReload = await applyAccountSyncData(remoteData);
+      accountSetVersion(remoteVersion);
+      accountClearDirty(startedChanged);
+      accountLastSyncAt = Date.now();
+      accountSyncState = 'synced';
+      accountError = '';
+      renderAccountCard();
+      if (needsReload) location.reload();
+    } else {
+      accountLastSyncAt = Date.now();
+      accountSyncState = 'synced';
+      accountError = '';
+      renderAccountCard();
+    }
+    return true;
+  } catch (e) {
+    if (e && e.status === 401) {
+      accountSignedIn = false;
+      accountUser = null;
+      writeCachedAccountUser(null);
+      try { localStorage.removeItem(ACCOUNT_KEY_VERSION); } catch (err) {}
+      accountSyncState = 'error';
+      accountError = 'Your session expired. Sign in again.';
+      renderAccountCard();
+      return false;
+    }
+    accountSyncState = 'error';
+    accountError = accountSyncErrorText(e);
+    renderAccountCard();
+    return false;
+  }
+}
+
+async function syncAccount(opts) {
+  opts = opts || {};
+  if (!CLOUD_ON || isNativeApp() || !accountSignedIn) return false;
+  if (_accountSyncPromise) {
+    if (!opts.force) return false;
+    try { await _accountSyncPromise; } catch (e) {}
+    if (!accountSignedIn) return false;
+  }
+  accountSyncState = 'syncing';
+  accountError = '';
+  renderAccountCard();
+  _accountSyncPromise = accountSyncOnce(opts);
+  try { return await _accountSyncPromise; } finally { _accountSyncPromise = null; }
+}
+
+function scheduleAccountSync(delay) {
+  clearTimeout(_accountSyncTimer);
+  _accountSyncTimer = setTimeout(() => {
+    _accountSyncTimer = null;
+    if (accountSignedIn && !isNativeApp() && !document.hidden) syncAccount();
+  }, delay || 1600);
+}
+function accountMarkDirty() {
+  if (accountApplyingRemote || !CLOUD_ON || isNativeApp() || !accountSignedIn) return;
+  try {
+    localStorage.setItem(ACCOUNT_KEY_DIRTY, '1');
+    localStorage.setItem(ACCOUNT_KEY_CHANGED, String(Date.now()));
+  } catch (e) {}
+  if (accountSyncState !== 'syncing') accountSyncState = 'pending';
+  accountError = '';
+  renderAccountCard();
+  scheduleAccountSync();
+}
+
+async function initAccount() {
+  const section = document.getElementById('accountSection');
+  if (!section) return;
+  if (!CLOUD_ON || isNativeApp()) { section.classList.add('is-hidden'); return; }
+  section.classList.remove('is-hidden');
+  const url = new URL(location.href);
+  accountReturnPending = url.searchParams.get('account') === '1';
+  if (accountReturnPending) {
+    url.searchParams.delete('account');
+    history.replaceState(buildState(), '', url.pathname + url.search + url.hash);
+  }
+  if (!accountListenersBound) {
+    accountListenersBound = true;
+    window.addEventListener('online', () => { if (accountSignedIn) syncAccount({ force: true }); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !accountSignedIn) return;
+      if (accountDirtyNow() || Date.now() - accountLastSyncAt > 60000) syncAccount({ force: true });
+    });
+    setInterval(() => {
+      if (!accountSignedIn || document.hidden || accountDirtyNow() || currentView === 'detail') return;
+      if (Date.now() - accountLastSyncAt > 60000) syncAccount({ force: true });
+    }, 60000);
+  }
+  accountLoading = true;
+  accountError = '';
+  accountConfigError = '';
+  renderAccountCard();
+
+  const cached = readCachedAccountUser();
+  let session = null, sessionErr = null;
+  try { session = await accountReq('/api/auth/get-session', { timeout: 8000 }); } catch (e) { sessionErr = e; }
+  if (session && session.user && typeof session.user.id === 'string') {
+    const wasSignedOut = localStorage.getItem(ACCOUNT_KEY_SIGNED_OUT) === '1';
+    const versionMissing = localStorage.getItem(ACCOUNT_KEY_VERSION) === null;
+    const firstLink = !wasSignedOut && (!cached || cached.id !== session.user.id || versionMissing);
+    accountSignedIn = true;
+    accountUser = accountUserCache(session.user);
+    accountGoogleEnabled = true;
+    writeCachedAccountUser(accountUser);
+    try { localStorage.removeItem(ACCOUNT_KEY_SIGNED_OUT); } catch (e) {}
+    accountLoading = false;
+    renderAccountCard();
+    await syncAccount({ firstLink, force: true });
+  } else if (sessionErr && sessionErr.status !== 404 && cached) {
+    accountSignedIn = true;
+    accountUser = cached;
+    accountLoading = false;
+    renderAccountCard();
+    await syncAccount({ force: true });
+  } else if (sessionErr && sessionErr.status !== 404) {
+    accountSignedIn = false;
+    accountUser = null;
+    accountGoogleEnabled = false;
+    accountConfigError = '';
+    accountError = accountSyncErrorText(sessionErr);
+    accountLoading = false;
+    renderAccountCard();
+  } else {
+    accountSignedIn = false;
+    accountUser = null;
+    writeCachedAccountUser(null);
+    accountError = '';
+    const authUnavailable = !!(sessionErr && sessionErr.status === 404);
+    if (authUnavailable) {
+      accountGoogleEnabled = false;
+      accountConfigError = 'Account sign-in is not available on this server yet.';
+    } else {
+      let cfg = null, cfgErr = null;
+      try { cfg = await accountReq('/api/account/config', { timeout: 6000 }); } catch (e) { cfgErr = e; }
+      if (cfg && cfg.sync) {
+        accountGoogleEnabled = !!cfg.google;
+        accountConfigError = cfg.google ? '' : 'Google sign-in is not configured on this server yet.';
+      } else if (cfgErr && cfgErr.status === 404) {
+        accountGoogleEnabled = false;
+        accountConfigError = 'Account sign-in is not available on this server yet.';
+      } else if (cfgErr) {
+        accountGoogleEnabled = false;
+        accountConfigError = accountSyncErrorText(cfgErr);
+      } else {
+        accountGoogleEnabled = false;
+        accountConfigError = 'Account sign-in is not available on this server yet.';
+      }
+    }
+    accountLoading = false;
+    renderAccountCard();
+    if (accountReturnPending) {
+      accountReturnPending = false;
+      openSettings();
+      const sec = document.getElementById('accountSection');
+      if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'center' });
+    }
+  }
+  if (accountReturnPending && accountSignedIn) {
+    accountReturnPending = false;
+    openSettings();
+    const sec = document.getElementById('accountSection');
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'center' });
+  }
+}
+
+async function accountGoogleSignIn() {
+  if (!accountGoogleEnabled) return;
+  const btn = document.getElementById('accountGoogleBtn');
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Opening Google…'; }
+  accountError = '';
+  try {
+    const res = await accountReq('/api/auth/sign-in/social', { body: { provider: 'google', callbackURL: accountReturnUrl() } });
+    if (!res || typeof res.url !== 'string' || !res.url) throw new Error('missing redirect');
+    window.location.href = res.url;
+  } catch (e) {
+    accountError = accountSignInErrorText(e);
+    renderAccountCard();
+  }
+}
+async function accountSyncNow() {
+  if (!accountSignedIn || accountSyncState === 'syncing') return;
+  accountError = '';
+  await syncAccount({ force: true });
+}
+async function accountSignOut() {
+  clearTimeout(_accountSyncTimer);
+  _accountSyncTimer = null;
+  try {
+    await accountReq('/api/auth/sign-out', { body: {} });
+  } catch (e) {
+    if (!e || e.status !== 401) {
+      accountSyncState = 'error';
+      accountError = 'Could not sign out right now. Try again.';
+      renderAccountCard();
+      return;
+    }
+  }
+  accountSignedIn = false;
+  accountUser = null;
+  accountSyncState = 'idle';
+  accountError = '';
+  accountLastSyncAt = 0;
+  writeCachedAccountUser(null);
+  try {
+    localStorage.removeItem(ACCOUNT_KEY_VERSION);
+    localStorage.removeItem(ACCOUNT_KEY_DIRTY);
+    localStorage.removeItem(ACCOUNT_KEY_CHANGED);
+    localStorage.setItem(ACCOUNT_KEY_SIGNED_OUT, '1');
+  } catch (e) {}
+  renderAccountCard();
+}
+async function accountRetry() { await initAccount(); }
 
 // ─── WHATSAPP SHARE (text) & FULL-SONG IMAGE SHARE ───
 function toggleWaMenu(e) {
@@ -9251,6 +9876,10 @@ const CLICK_ACTIONS = {
   closeReviewReject,
   confirmReviewReject: el => confirmReviewReject(el),
   chooseFont: el => chooseFont(el.dataset.font),
+  accountGoogleSignIn: () => accountGoogleSignIn(),
+  accountSyncNow: () => accountSyncNow(),
+  accountSignOut: () => accountSignOut(),
+  accountRetry: () => accountRetry(),
   openChordShape: el => openChordShape(el),
   scrollToVerse: el => scrollToVerse(Number(el.dataset.index)),
   openSongNav: el => {

@@ -1,10 +1,10 @@
 // Khristian Labu service worker — app shell + offline support.
 // ponytail: cache name is tied to DATA_VERSION; bump both together so data updates propagate.
-const CACHE = 'labu-v217';
+const CACHE = 'labu-v219';
 const SHELL = ['./', 'index.html', 'app.js', 'cloud-sync.js', 'styles.css',
   'presentation.css', 'presentation-core.js', 'presentation.js', 'presenter.html', 'presenter.js',
   'projection.html', 'projection.js', 'studio.js',
-  'groups.json', 'chords.json', 'logo.png', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'groups.json', 'chords.json', 'chord-suggestions.json', 'favicon.png', 'logo.png', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'assets/fonts/outfit-400.woff2', 'assets/fonts/inter-400.woff2', 'assets/fonts/noto-400.woff2',
   'assets/fonts/archivonarrow-latin.woff2', 'assets/fonts/archivonarrow-latin-ext.woff2',
   'assets/fonts/archivonarrow-italic-latin.woff2', 'assets/fonts/archivonarrow-italic-latin-ext.woff2',

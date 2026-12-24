@@ -1980,6 +1980,48 @@ input:focus,textarea:focus,select:focus{outline-width:1px!important;}
   .admin-account-tools{gap:.25rem;}
   .admin-icon-btn{width:32px;height:32px;}
 }
+/* Normal-user account card in Settings (website only). Follows the same
+   glass card, hairline rules and type as the rest of Settings. */
+body.app-native #accountSection{display:none!important;}
+.account-card .cloud-err:empty{display:none;}
+.account-card .btn-block{width:100%;}
+.account-help{margin:0;color:var(--text2);font-size:.82rem;line-height:1.5;}
+.account-avatar{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--accent-glow);border:1px solid var(--glass-rim);color:var(--accent-ink);font-family:'EB Garamond',Georgia,serif;font-size:1.05rem;font-weight:600;line-height:1;}
+.account-copy{display:flex;flex-direction:column;min-width:0;gap:1px;}
+.account-copy .admin-account-email{font-size:.92rem;font-weight:600;line-height:1.35;color:var(--text);}
+.account-email{font-size:.76rem;color:var(--text3);line-height:1.35;overflow-wrap:anywhere;}
+.account-sync-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;}
+.account-sync-status{display:inline-flex;align-items:center;gap:.42rem;color:var(--text2);font-size:.8rem;font-weight:600;line-height:1.35;}
+.account-sync-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--text3);}
+.account-sync-dot.is-ok{background:var(--green);}
+.account-sync-dot.is-busy{background:var(--amber);}
+.account-sync-dot.is-error{background:var(--red-ink);}
+.account-actions{display:flex;align-items:center;gap:.45rem;}
+.account-sync-btn{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;}
+.account-sync-btn svg{width:15px;height:15px;flex:none;}
+.account-signout-btn{width:38px;height:38px;flex:none;}
+.account-google-btn{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;}
+.account-google-g{width:17px;height:17px;flex:none;}
+.account-google-btn:disabled{opacity:.55;cursor:not-allowed;}
+.account-retry-btn{margin-top:-.15rem;}
+@media (min-width:769px){
+  body:not(.native-app) #settingsView .account-card{padding:.8rem .95rem;gap:.62rem;}
+  body:not(.native-app) #settingsView .account-help{font-size:.76rem;line-height:1.45;}
+  body:not(.native-app) #settingsView .account-avatar{width:34px;height:34px;font-size:.98rem;}
+  body:not(.native-app) #settingsView .account-sync-btn{min-height:34px;padding:.45rem .7rem;font-size:.82rem;}
+  body:not(.native-app) #settingsView .account-signout-btn{width:34px;height:34px;border-radius:10px;}
+  body:not(.native-app) #settingsView .account-google-btn{min-height:36px;padding:.5rem .75rem;font-size:.84rem;}
+}
+@media (max-width:768px){
+  body:not(.native-app) #settingsView .account-card{background:none;border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;padding:12px 0 2px;gap:10px;}
+  body:not(.native-app) #settingsView .account-card .sc-ic{display:none;}
+  body:not(.native-app) #settingsView .account-help{font-family:'Literata',Georgia,serif;font-size:13.5px;color:var(--text2);}
+  body:not(.native-app) #settingsView .account-card .btn-ghost{background:transparent;border-color:var(--border);color:var(--text2);}
+  body:not(.native-app) #settingsView .account-google-btn{border-radius:999px;font-family:'Literata',Georgia,serif;font-weight:400;font-size:15px;padding:10px 16px;}
+  body:not(.native-app) #settingsView .account-sync-btn{min-height:38px;border-radius:999px;font-family:'Literata',Georgia,serif;font-weight:400;font-size:14.5px;}
+  body:not(.native-app) #settingsView .account-signout-btn{width:38px;height:38px;border-radius:999px;}
+}
+
 /* --red is a fill colour; as text on the dark card it fails contrast, so errors use
    the ink variant (both themes define --red-ink against their own surface). */
 .cloud-err{color:var(--red-ink);font-size:.82rem;min-height:1.2em}

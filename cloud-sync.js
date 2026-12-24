@@ -51,6 +51,41 @@ function cloudSaveSession(s) {
   // Remove tokens left by older builds that persisted the session in localStorage.
   try { localStorage.removeItem('labu_cloud_session'); } catch (e) {}
 }
+// Account requests use the same Worker session cookie but return the full JSON
+// error payload (needed for sync conflicts) and never clear the admin session.
+async function accountReq(path, opts) {
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers || {});
+  const hasBody = Object.prototype.hasOwnProperty.call(opts, 'body');
+  if (hasBody) headers['Content-Type'] = 'application/json';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opts.timeout || 10000);
+  let res, text;
+  try {
+    res = await fetch(CLOUD_API + path, {
+      method: opts.method || (hasBody ? 'POST' : 'GET'),
+      headers,
+      credentials: 'include',
+      body: hasBody ? JSON.stringify(opts.body) : undefined,
+      signal: ctl.signal,
+    });
+    text = await res.text();
+  } catch (e) {
+    const err = new Error(ctl.signal.aborted ? 'account timeout' : 'account unreachable');
+    err.cloudUnreachable = true;
+    throw err;
+  } finally { clearTimeout(timer); }
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!res.ok) {
+    const err = new Error((data && (data.error || data.message)) || ('account ' + res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
 async function cloudReq(path, opts) {
   opts = opts || {};
   const headers = Object.assign({}, opts.headers || {});
@@ -150,11 +185,11 @@ function applyPublished() {
   (PUB.edits || []).forEach(row => {
     if (!row || !row.payload) return;
     if (row.kind === 'chord') {
-      if (isSafeBackupId(row.payload.id) && row.payload.chart && typeof row.payload.chart === 'object' && !Array.isArray(row.payload.chart)) {
+      if (isSafeBackupId(row.payload.id) && isSafeChart(row.payload.chart)) {
         PUB_CHORDS[row.payload.id] = row.payload.chart;
       }
     } else if (row.payload.cat !== undefined) {
-      applyEdit(row.payload);
+      try { applyEdit(row.payload); } catch (e) { /* skip malformed row, keep later rows */ }
     }
   });
 }
