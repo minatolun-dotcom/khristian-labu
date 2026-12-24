@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.95'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.96'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -9574,10 +9574,7 @@ function accountMarkDirty() {
 }
 
 async function initAccount() {
-  const section = document.getElementById('accountSection');
-  if (!section) return;
-  if (!CLOUD_ON || isNativeApp()) { section.classList.add('is-hidden'); renderHeaderAccount(); return; }
-  section.classList.remove('is-hidden');
+  if (!CLOUD_ON || isNativeApp()) { renderHeaderAccount(); return; }
   const url = new URL(location.href);
   accountReturnPending = url.searchParams.get('account') === '1';
   if (accountReturnPending) {
