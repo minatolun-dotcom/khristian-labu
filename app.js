@@ -8798,6 +8798,72 @@ function isSafeEdit(e) {
   if (e.op === 'addBook') return isSafeBackupId(e.song.code) && isSafeBackupId(e.song.group);
   return true;
 }
+const STUDIO_STORE_KEY = 'labu-studio-v2';
+const STUDIO_SLIDE_TYPES = new Set(['v', 'c', 'b', 'pc', 'p']);
+function isStudioText(v, max) { return typeof v === 'string' && v.length <= max; }
+function isValidStudioSlide(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+  if (!isSafeBackupId(s.uid)) return false;
+  if (s.kind === 'title') {
+    return s.type === 'title' && isStudioText(s.title, 500) && isStudioText(s.subtitle, 500)
+      && Array.isArray(s.lines) && s.lines.length === 0;
+  }
+  if (s.kind !== 'stanza' || !STUDIO_SLIDE_TYPES.has(s.type)) return false;
+  if (!isStudioText(s.label, 200)) return false;
+  if (typeof s.verse !== 'number' || !Number.isInteger(s.verse) || s.verse < 0 || s.verse > 99) return false;
+  return Array.isArray(s.lines) && s.lines.length <= 400 && s.lines.every(x => isStudioText(x, 2000));
+}
+function isValidStudioData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (data.activeId != null && data.activeId !== '' && !isSafeBackupId(data.activeId)) return false;
+  if (!Array.isArray(data.events) || data.events.length > 100) return false;
+  return data.events.every(ev => {
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
+    if (!isSafeBackupId(ev.id) || !isStudioText(ev.name, 120)) return false;
+    if (!Array.isArray(ev.songs) || ev.songs.length > 300) return false;
+    return ev.songs.every(song => {
+      if (!song || typeof song !== 'object' || Array.isArray(song)) return false;
+      if (!isSafeBackupId(song.uid) || !isStudioText(song.songId, 200) || !isStudioText(song.title, 500)
+        || !isStudioText(song.bookLabel, 200)) return false;
+      if (!Array.isArray(song.slides) || song.slides.length > 400) return false;
+      return song.slides.every(isValidStudioSlide);
+    });
+  });
+}
+function readStudioLocalData() {
+  if (window.LabuStudio && typeof window.LabuStudio.exportData === 'function') {
+    try {
+      const d = window.LabuStudio.exportData();
+      if (isValidStudioData(d)) return d;
+    } catch (e) {}
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem(STUDIO_STORE_KEY) || 'null');
+    if (isValidStudioData(raw)) return raw;
+  } catch (e) {}
+  return null;
+}
+function mergeStudioData(local, remote) {
+  const loc = isValidStudioData(local) ? local : null;
+  const rem = isValidStudioData(remote) ? remote : null;
+  if (!loc && !rem) return null;
+  if (!loc) return rem;
+  if (!rem) return loc;
+  const byId = new Map();
+  rem.events.forEach(ev => { if (ev && ev.id) byId.set(ev.id, ev); });
+  loc.events.forEach(ev => { if (ev && ev.id) byId.set(ev.id, ev); });
+  const events = [...byId.values()];
+  const activeId = (loc.activeId && byId.has(loc.activeId)) ? loc.activeId
+    : ((rem.activeId && byId.has(rem.activeId)) ? rem.activeId : (events[0] ? events[0].id : ''));
+  return { activeId, events };
+}
+function applyStudioData(data) {
+  if (!isValidStudioData(data)) return;
+  try {
+    localStorage.setItem(STUDIO_STORE_KEY, JSON.stringify(data));
+    if (window.LabuStudio && typeof window.LabuStudio.reloadFromStorage === 'function') window.LabuStudio.reloadFromStorage();
+  } catch (e) {}
+}
 function isValidBackup(data) {
   if (!data || data.app !== 'khristian-labu' || !Array.isArray(data.favorites) || !data.favorites.every(x => typeof x === 'string')) return false;
   for (const key of ['recents', 'searchHistory', 'disabledGroups']) {
@@ -8810,6 +8876,7 @@ function isValidBackup(data) {
   if (data.accent != null && (typeof data.accent !== 'string' || !/^[a-z]{1,40}$/.test(data.accent))) return false;
   if (data.readerFont != null && typeof data.readerFont !== 'number') return false;
   if (data.readerLH != null && typeof data.readerLH !== 'number') return false;
+  if (data.studio != null && !isValidStudioData(data.studio)) return false;
   return true;
 }
 async function buildBackupPayload() {
@@ -8825,7 +8892,8 @@ async function buildBackupPayload() {
     theme: localStorage.getItem('labu-theme') || 'system',
     readerFont, readerLH, readerFamily,
     accent: localStorage.getItem('labu-accent') || '',
-    edits, chordCharts
+    edits, chordCharts,
+    studio: readStudioLocalData(),
   };
 }
 async function backupData() {
@@ -8874,6 +8942,7 @@ async function applyBackup(data) {
       Object.entries(data.chordCharts).forEach(([id, chart]) => { CHORD_CHARTS[id] = chart; USER_CHORD_IDS.add(id); saved[id] = chart; });
       localStorage.setItem('labu_chord_charts_v1', JSON.stringify(saved));
     }
+    if (data.studio) applyStudioData(data.studio);
     const db = await _idbOpen();
     const tx = db.transaction('edits', 'readwrite');
     tx.objectStore('edits').clear();
@@ -9191,6 +9260,7 @@ function mergeAccountSyncData(local, remote) {
     accent: remote.accent || local.accent || '',
     edits: accountMergeById(remote.edits, local.edits),
     chordCharts: Object.assign({}, remote.chordCharts || {}, local.chordCharts || {}),
+    studio: mergeStudioData(local.studio, remote.studio),
   };
 }
 function accountEditMap(edits) {
@@ -9258,6 +9328,7 @@ async function applyAccountSyncData(data) {
       Object.entries(data.chordCharts).forEach(([id, chart]) => { CHORD_CHARTS[id] = chart; USER_CHORD_IDS.add(id); saved[id] = chart; });
       localStorage.setItem('labu_chord_charts_v1', JSON.stringify(saved));
     }
+    if (data.studio) applyStudioData(data.studio);
     if (Array.isArray(data.edits)) {
       let previous = [];
       try { previous = await idbGetAll('edits'); } catch (e) {}

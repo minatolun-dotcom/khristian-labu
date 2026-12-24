@@ -21,6 +21,8 @@
   let lastSlideKey = '';
   let hintTimer = null;
   let resizeTimer = null;
+  let ending = false;
+  let fsSelfExit = false;
 
   function showWait(on) {
     waitEl.classList.toggle('on', !!on);
@@ -106,9 +108,21 @@
     if (bus) bus.post(Object.assign({ type: 'cmd' }, cmd));
   }
 
+  function requestEnd() {
+    if (ending) return;
+    ending = true;
+    send({ cmd: 'end' });
+    // Close this window even if the controller window is already gone.
+    setTimeout(function () { try { window.close(); } catch (e) {} }, 250);
+  }
+
   function toggleFs() {
     if (document.fullscreenElement) {
-      try { document.exitFullscreen(); } catch (e) {}
+      fsSelfExit = true;
+      try {
+        const p = document.exitFullscreen();
+        if (p && typeof p.catch === 'function') p.catch(function () { fsSelfExit = false; });
+      } catch (e) { fsSelfExit = false; }
     } else {
       const el = document.documentElement;
       if (el.requestFullscreen) {
@@ -124,9 +138,11 @@
     hintTimer = setTimeout(function () { hintEl.classList.remove('show'); }, ms || 6000);
   }
 
-  function onKey(e) {
+    function onKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.key) {
+      case 'Escape':
+        e.preventDefault(); requestEnd(); break;
       case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ':
         e.preventDefault(); send({ cmd: 'next' }); break;
       case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace':
@@ -150,7 +166,10 @@
   document.addEventListener('mousemove', function () { showHint(2600); }, { passive: true });
   document.addEventListener('touchstart', function () { showHint(2600); }, { passive: true });
   document.addEventListener('fullscreenchange', function () {
-    if (document.fullscreenElement) hintEl.classList.remove('show');
+    if (document.fullscreenElement) { fsSelfExit = false; hintEl.classList.remove('show'); return; }
+    if (fsSelfExit) { fsSelfExit = false; return; }
+    // Some browsers leave full screen on Escape without passing the key to the page.
+    if (st && !ending) requestEnd();
   });
 
   window.addEventListener('resize', function () {

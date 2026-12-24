@@ -124,14 +124,18 @@ try {
     return {
       hasOpen: Array.isArray(p.openHistory),
       accent: typeof p.accent === 'string',
+      hasStudio: isValidStudioData(p.studio),
       accepts: isValidBackup({ ...p, openHistory: [{ id: 'x', t: 1 }], accent: 'plum' }),
       rejectsBadOpen: !isValidBackup({ ...p, openHistory: [{ id: 4 }] }),
       rejectsBadAccent: !isValidBackup({ ...p, accent: 'Plum;alert(1)' }),
+      rejectsBadStudio: !isValidBackup({ ...p, studio: { events: 'bad' } }),
     };
   });
-  check('backup payload includes openHistory and accent', backupShape.hasOpen && backupShape.accent);
+  check('backup payload includes openHistory, accent and studio data',
+    backupShape.hasOpen && backupShape.accent && backupShape.hasStudio, JSON.stringify(backupShape));
   check('backup validation accepts extended fields and rejects bad ones',
-    backupShape.accepts && backupShape.rejectsBadOpen && backupShape.rejectsBadAccent, JSON.stringify(backupShape));
+    backupShape.accepts && backupShape.rejectsBadOpen && backupShape.rejectsBadAccent
+      && backupShape.rejectsBadStudio, JSON.stringify(backupShape));
 
   await page1.evaluate(() => openSettings());
   await page1.waitForSelector('#settingsView.active');
@@ -456,6 +460,66 @@ try {
   });
   check('header account is hidden with the native body class', headerNativeHidden === 'none', headerNativeHidden);
   await page5.close();
+
+  // 10. Slide Studio events sync -------------------------------------------
+  session = { id: 'u_google_1', name: 'Ada Test', email: 'ada@example.com' };
+  const remoteStudio = {
+    activeId: 'ev_remote',
+    events: [{ id: 'ev_remote', name: 'Remote Service', songs: [] }],
+  };
+  const studioRemoteData = { ...remoteBase, favorites: [firstId], theme: 'light', studio: remoteStudio };
+  syncRow = { version: 30, data: studioRemoteData, updatedAt: Date.now() };
+  const page6 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page6.on('pageerror', e => errors.push(e.message));
+  await installMock(page6);
+  await page6.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page6.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
+  await page6.waitForFunction(() => localStorage.getItem('labu_account_version') === '31', null, { timeout: 15000 });
+  const studioLink = await page6.evaluate(() => {
+    const store = JSON.parse(localStorage.getItem('labu-studio-v2') || 'null');
+    const exported = window.LabuStudio.exportData();
+    return { store, exported, names: store ? store.events.map(e => e.name) : [] };
+  });
+  const studioPush = syncPosts[syncPosts.length - 1];
+  check('first link merges remote studio events with local ones and pushes them',
+    studioLink.names.includes('Remote Service') && studioLink.names.includes('Sunday Service')
+      && studioLink.exported.events.length === 2
+      && studioPush && studioPush.baseVersion === 30 && studioPush.data.studio
+      && studioPush.data.studio.events.some(e => e.name === 'Remote Service'),
+    JSON.stringify({ names: studioLink.names, base: studioPush && studioPush.baseVersion }));
+
+  await page6.evaluate(() => window.LabuStudio.open(false));
+  await page6.waitForSelector('.st-app');
+  await page6.waitForSelector('#stEventList .st-ev');
+  await page6.locator('[data-st-act="event-new"]').click();
+  await page6.waitForSelector('#stEventList .st-event-edit-input');
+  await page6.locator('#stEventList .st-event-edit-input').fill('Youth Night');
+  await page6.locator('#stEventList .st-event-edit-input').press('Enter');
+  await page6.waitForFunction(() => localStorage.getItem('labu_account_version') === '32', null, { timeout: 15000 });
+  const studioLocalPush = syncPosts[syncPosts.length - 1];
+  check('a studio event change pushes through the account sync', studioLocalPush
+    && studioLocalPush.baseVersion === 31
+    && studioLocalPush.data.studio.events.some(e => e.name === 'Youth Night'),
+    JSON.stringify(studioLocalPush && studioLocalPush.data.studio));
+
+  syncRow = {
+    version: 33,
+    data: { ...studioRemoteData, studio: { activeId: 'ev_remote', events: [
+      { id: 'ev_remote', name: 'Remote Service', songs: [] },
+      { id: 'ev_pulled', name: 'Pulled Event', songs: [] },
+    ] } },
+    updatedAt: Date.now() + 1000,
+  };
+  await page6.evaluate(() => accountSyncNow());
+  await page6.waitForFunction(() => localStorage.getItem('labu_account_version') === '33', null, { timeout: 15000 });
+  const studioPulled = await page6.evaluate(() => {
+    const store = JSON.parse(localStorage.getItem('labu-studio-v2') || 'null');
+    return { names: store ? store.events.map(e => e.name) : [], list: document.getElementById('stEventList')?.innerText || '' };
+  });
+  check('a remote studio change pulls live into storage and the open events list',
+    studioPulled.names.includes('Pulled Event') && studioPulled.names.includes('Remote Service')
+      && /Pulled Event/.test(studioPulled.list), JSON.stringify(studioPulled));
+  await page6.close();
 
   const pageMobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await installMock(pageMobile);

@@ -8,7 +8,10 @@
   const root = document.getElementById('studioRoot');
   if (!Core || !root) return;
 
-  const EVENT_KEY = 'labu-studio-event-v1';
+  const STORE_KEY = 'labu-studio-v2';
+  const LEGACY_EVENT_KEY = 'labu-studio-event-v1';
+  const MAX_EVENTS = 100;
+  const MAX_EVENT_NAME = 80;
   const TYPES = {
     v: 'Verse',
     c: 'Chorus',
@@ -22,13 +25,18 @@
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   };
 
   const esc = Core.esc;
-  let event = loadEvent();
+  let store = loadStore();
+  let event = activeEvent();
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  let editingEventId = null;
+  let expandedEvents = new Set([event.id]);
+  let addPanelEventId = null;
   let settings = Core.loadSettings();
-  let sideTab = 'event';
   let searchQuery = '';
   let searchTimer = null;
   let activeSongUid = event.songs[0] ? event.songs[0].uid : null;
@@ -89,24 +97,56 @@
     };
   }
 
-  function loadEvent() {
+  function normalizeSong(raw) {
+    if (!raw || !Array.isArray(raw.slides)) return null;
+    const slides = raw.slides.map(normalizeSlide).filter(Boolean);
+    if (!slides.length) return null;
+    return {
+      uid: String(raw.uid || uid()),
+      songId: String(raw.songId || ''),
+      title: String(raw.title || (slides[0] && slides[0].title) || 'Untitled'),
+      bookLabel: String(raw.bookLabel || ''),
+      slides: slides,
+    };
+  }
+  function normalizeStoreEvent(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const songs = Array.isArray(raw.songs) ? raw.songs.map(normalizeSong).filter(Boolean) : [];
+    return {
+      id: String(raw.id || uid()),
+      name: String(raw.name == null ? 'Untitled event' : raw.name).slice(0, MAX_EVENT_NAME),
+      songs: songs,
+    };
+  }
+  function loadStore() {
     let raw = null;
-    try { raw = JSON.parse(localStorage.getItem(EVENT_KEY) || 'null'); } catch (e) {}
-    if (!raw || !Array.isArray(raw.songs)) return { name: 'Sunday Service', songs: [] };
-    const songs = raw.songs.filter(function (s) { return s && Array.isArray(s.slides); }).map(function (s) {
-      const slides = s.slides.map(normalizeSlide).filter(Boolean);
-      return {
-        uid: s.uid || uid(),
-        songId: String(s.songId || ''),
-        title: String(s.title || (slides[0] && slides[0].title) || 'Untitled'),
-        bookLabel: String(s.bookLabel || ''),
-        slides: slides,
-      };
-    }).filter(function (s) { return s.slides.length; });
-    return { name: String(raw.name || 'Sunday Service'), songs: songs };
+    try { raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) {}
+    let events = [];
+    if (raw && Array.isArray(raw.events)) {
+      events = raw.events.map(normalizeStoreEvent).filter(Boolean);
+    }
+    if (!events.length) {
+      let legacy = null;
+      try { legacy = JSON.parse(localStorage.getItem(LEGACY_EVENT_KEY) || 'null'); } catch (e) {}
+      if (legacy && Array.isArray(legacy.songs)) {
+        const ev = normalizeStoreEvent({ id: uid(), name: legacy.name, songs: legacy.songs });
+        if (ev) events.push(ev);
+      }
+    }
+    if (!events.length) events.push({ id: uid(), name: 'Sunday Service', songs: [] });
+    events = events.slice(0, MAX_EVENTS);
+    let activeId = raw && typeof raw.activeId === 'string' ? raw.activeId : '';
+    if (!events.some(function (e) { return e.id === activeId; })) activeId = events[0].id;
+    return { activeId: activeId, events: events };
+  }
+  function activeEvent() {
+    for (let i = 0; i < store.events.length; i++) if (store.events[i].id === store.activeId) return store.events[i];
+    store.activeId = store.events[0].id;
+    return store.events[0];
   }
   function saveEvent() {
-    try { localStorage.setItem(EVENT_KEY, JSON.stringify(event)); } catch (e) {}
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+    if (typeof window.accountMarkDirty === 'function') window.accountMarkDirty();
   }
 
   function findSong(songUid) {
@@ -200,7 +240,7 @@
       +       '<button type="button" class="st-ico-btn st-back" data-st-act="back" aria-label="Back" title="Back">' + IC.back + '</button>'
       +       '<div class="st-brand"><span class="st-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><polygon points="10 8 15 10 10 12"/></svg></span>'
       +         '<div class="st-brand-copy"><div class="st-kicker">Slide Studio</div>'
-      +         '<input type="text" class="st-event-name" id="stEventName" maxlength="60" aria-label="Event name" placeholder="Event name"></div></div>'
+      +         '<input type="text" class="st-event-name" id="stEventName" maxlength="80" aria-label="Event name" placeholder="Event name"></div></div>'
       +     '</div>'
       +     '<div class="st-top-right">'
       +       '<span class="st-pill" id="stScreenPill">1 screen</span>'
@@ -209,17 +249,8 @@
       +     '</div>'
       +   '</header>'
       +   '<div class="st-body">'
-      +     '<aside class="st-side" aria-label="Songs">'
-      +       '<div class="st-tabs" role="tablist" aria-label="Songs panel">'
-      +         '<button type="button" class="st-tab active" role="tab" aria-selected="true" data-st-tab="event">Event <span class="st-tab-count" id="stEventCount">0</span></button>'
-      +         '<button type="button" class="st-tab" role="tab" aria-selected="false" data-st-tab="add">Add songs</button>'
-      +       '</div>'
-      +       '<div class="st-panel" id="stEventPanel"></div>'
-      +       '<div class="st-panel" id="stAddPanel" hidden>'
-      +         '<div class="st-search-wrap"><input type="search" id="stSearch" class="st-search" placeholder="Search title, number, lyrics…" autocomplete="off" aria-label="Search songs to add"></div>'
-      +         '<div class="st-search-meta" id="stSearchMeta"></div>'
-      +         '<div class="st-results" id="stResults"></div>'
-      +       '</div>'
+      +     '<aside class="st-side" aria-label="Events">'
+      +       '<div class="st-panel" id="stEventsPanel"></div>'
       +     '</aside>'
       +     '<main class="st-main" id="stMain">'
       +       '<section class="st-live" aria-label="Preview">'
@@ -285,12 +316,7 @@
     el.pill = document.getElementById('stScreenPill');
     el.settingsBtn = document.getElementById('stSettingsBtn');
     el.startBtn = document.getElementById('stStartBtn');
-    el.eventCount = document.getElementById('stEventCount');
-    el.eventPanel = document.getElementById('stEventPanel');
-    el.addPanel = document.getElementById('stAddPanel');
-    el.search = document.getElementById('stSearch');
-    el.searchMeta = document.getElementById('stSearchMeta');
-    el.results = document.getElementById('stResults');
+    el.eventsPanel = document.getElementById('stEventsPanel');
     el.main = document.getElementById('stMain');
     el.curCard = document.querySelector('.st-preview-cur');
     el.curFrame = document.getElementById('stCurFrame');
@@ -339,8 +365,6 @@
       if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; e.preventDefault(); e.stopPropagation(); return; }
       const t = e.target;
       if (!t || !t.closest) return;
-      const tabBtn = t.closest('[data-st-tab]');
-      if (tabBtn) { switchTab(tabBtn.dataset.stTab); return; }
       const actEl = t.closest('[data-st-act]');
       if (actEl) {
         if (el.editor.contains(actEl)) handleEditorAct(actEl);
@@ -387,10 +411,22 @@
     el.eventName.addEventListener('input', function () {
       event.name = el.eventName.value;
       saveEvent();
+      if (!el.eventsPanel) return;
+      const row = el.eventsPanel.querySelector('.st-ev[data-st-ev="' + event.id + '"]');
+      const title = row && row.querySelector('.st-ev-head .st-song-title');
+      if (title) title.textContent = event.name || 'Untitled event';
     });
 
-    el.search.addEventListener('input', function () {
-      searchQuery = el.search.value;
+    root.addEventListener('keydown', function (e) {
+      const t = e.target;
+      if (!t || !t.classList || !t.classList.contains('st-event-edit-input')) return;
+      if (e.key === 'Enter') { e.preventDefault(); saveRenameEvent(t.dataset.eventEdit); }
+      else if (e.key === 'Escape') { e.preventDefault(); cancelRenameEvent(); }
+    });
+
+    root.addEventListener('input', function (e) {
+      if (!e.target || e.target.id !== 'stSearch') return;
+      searchQuery = e.target.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(renderSearchResults, 100);
     });
@@ -412,44 +448,192 @@
     showToast._t = setTimeout(function () { el.toast.classList.remove('show'); }, 2600);
   }
 
-  // ─── Sidebar: event list + search ───
-  function switchTab(tab) {
-    sideTab = tab === 'add' ? 'add' : 'event';
-    root.querySelectorAll('[data-st-tab]').forEach(function (btn) {
-      const on = btn.dataset.stTab === sideTab;
-      btn.classList.toggle('active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    el.eventPanel.hidden = sideTab !== 'event';
-    el.addPanel.hidden = sideTab !== 'add';
-    if (sideTab === 'add') {
-      renderSearchResults();
-      setTimeout(function () { try { el.search.focus(); } catch (e) {} }, 30);
-    }
+  // ─── Sidebar: events (collapsible) + songs + inline search ───
+  function liveSongUidNow() {
+    if (!isOurLive() || !live || !live.slides || !live.slides.length) return null;
+    const slide = live.slides[live.index];
+    return slide && slide.songUid ? slide.songUid : null;
   }
 
-  function renderEventList() {
-    el.eventCount.textContent = String(event.songs.length);
-    if (!event.songs.length) {
-      el.eventPanel.innerHTML = '<div class="st-empty"><strong>No songs yet</strong><span>Search the songbook and add the songs for this event.</span>'
-        + '<button type="button" class="st-btn primary" data-st-tab="add">Add songs</button></div>';
+  function renderEventsPanel() {
+    if (!el.eventsPanel) return;
+    if (editingEventId && !store.events.some(function (e) { return e.id === editingEventId; })) editingEventId = null;
+    if (addPanelEventId && !store.events.some(function (e) { return e.id === addPanelEventId; })) addPanelEventId = null;
+    const liveSongUid = liveSongUidNow();
+    let html = '<button type="button" class="st-btn primary st-event-add" data-st-act="event-new">' + IC.plus + '<span>New event</span></button>'
+      + '<div class="st-event-list" id="stEventList">';
+    html += store.events.map(function (ev) {
+      const on = ev.id === event.id;
+      const open = expandedEvents.has(ev.id);
+      const n = ev.songs.length;
+      let head;
+      if (ev.id === editingEventId) {
+        head = '<div class="st-ev-edit">'
+          + '<input type="text" class="st-event-edit-input" data-event-edit="' + esc(ev.id) + '" maxlength="' + MAX_EVENT_NAME + '" value="' + esc(ev.name) + '" aria-label="Event name" placeholder="Event name">'
+          + '<button type="button" class="st-btn st-btn-sm primary" data-st-act="event-rename-save" data-event="' + esc(ev.id) + '">Save</button>'
+          + '<button type="button" class="st-ico-btn" data-st-act="event-rename-cancel" aria-label="Cancel rename" title="Cancel">' + IC.close + '</button>'
+          + '</div>';
+      } else {
+        head = '<div class="st-ev-head">'
+          + '<button type="button" class="st-ev-toggle" data-st-act="event-toggle" data-event="' + esc(ev.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '" title="' + (open ? 'Collapse event' : 'Open event') + '">'
+          + '<span class="st-ev-chev" aria-hidden="true">' + IC.chev + '</span>'
+          + '<span class="st-ev-dot" aria-hidden="true"></span>'
+          + '<span class="st-song-copy"><span class="st-song-title">' + esc(ev.name || 'Untitled event') + '</span>'
+          + '<span class="st-song-meta">' + n + ' song' + (n === 1 ? '' : 's') + '</span></span>'
+          + '</button>'
+          + '<button type="button" class="st-ico-btn" data-st-act="event-rename" data-event="' + esc(ev.id) + '" aria-label="Rename ' + esc(ev.name || 'event') + '" title="Rename event">' + IC.pen + '</button>'
+          + '<button type="button" class="st-ico-btn danger" data-st-act="event-delete" data-event="' + esc(ev.id) + '" aria-label="Delete ' + esc(ev.name || 'event') + '" title="Delete event">' + IC.trash + '</button>'
+          + '</div>';
+      }
+      let body = '';
+      if (open) {
+        if (!n) body += '<div class="st-ev-empty">No songs in this event yet.</div>';
+        body += ev.songs.map(function (song, i) {
+          const selectedSong = ev.id === event.id && song.uid === activeSongUid;
+          const playing = !!liveSongUid && song.uid === liveSongUid;
+          const count = song.slides.length;
+          return '<div class="st-song-row' + (selectedSong ? ' active' : '') + (playing ? ' is-live' : '') + '" data-st-song-row="' + esc(song.uid) + '">'
+            + '<button type="button" class="st-song-main" data-st-act="select-song" data-event="' + esc(ev.id) + '" data-song="' + esc(song.uid) + '" title="Show this song\'s slides">'
+            + '<span class="st-song-num">' + (i + 1) + '</span>'
+            + '<span class="st-song-copy"><span class="st-song-title">' + esc(song.title) + '</span>'
+            + '<span class="st-song-meta">' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span></span>'
+            + '</button>'
+            + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-event="' + esc(ev.id) + '" data-song="' + esc(song.uid) + '" aria-label="Remove ' + esc(song.title) + ' from the event" title="Remove song">' + IC.trash + '</button>'
+            + '</div>';
+        }).join('');
+        if (addPanelEventId === ev.id) {
+          body += '<div class="st-add-box">'
+            + '<div class="st-add-head"><span>Add songs to this event</span><button type="button" class="st-ico-btn" data-st-act="event-add-close" aria-label="Close song search" title="Close">' + IC.close + '</button></div>'
+            + '<div class="st-search-wrap"><input type="search" id="stSearch" class="st-search" placeholder="Search title, number, lyrics…" autocomplete="off" aria-label="Search songs to add" value="' + esc(searchQuery) + '"></div>'
+            + '<div class="st-search-meta" id="stSearchMeta"></div>'
+            + '<div class="st-results" id="stResults"></div>'
+            + '</div>';
+        } else {
+          body += '<button type="button" class="st-btn st-ev-add-toggle" data-st-act="event-add-toggle" data-event="' + esc(ev.id) + '">' + IC.plus + '<span>Add songs</span></button>';
+        }
+      }
+      return '<section class="st-ev' + (on ? ' active' : '') + (open ? ' open' : '') + '" data-st-ev="' + esc(ev.id) + '">'
+        + head + (open ? '<div class="st-ev-body">' + body + '</div>' : '') + '</section>';
+    }).join('');
+    html += '</div>';
+    el.eventsPanel.innerHTML = html;
+    if (addPanelEventId) renderSearchResults();
+  }
+
+  function focusRenameInput() {
+    setTimeout(function () {
+      const input = el.eventsPanel && el.eventsPanel.querySelector('.st-event-edit-input');
+      if (!input) return;
+      try { input.focus(); input.select(); } catch (e) {}
+    }, 30);
+  }
+
+  function focusSearchInput() {
+    setTimeout(function () {
+      const input = el.eventsPanel && el.eventsPanel.querySelector('#stSearch');
+      if (!input) return;
+      try { input.focus(); } catch (e) {}
+    }, 30);
+  }
+
+  function toggleEvent(id) {
+    const ev = store.events.find(function (e) { return e.id === id; });
+    if (!ev) return;
+    if (expandedEvents.has(id)) {
+      expandedEvents.delete(id);
+      if (addPanelEventId === id) addPanelEventId = null;
+      renderAll();
       return;
     }
-    const liveSlide = isOurLive() && live.slides && live.slides.length ? live.slides[live.index] : null;
-    const liveSongUid = liveSlide && liveSlide.songUid ? liveSlide.songUid : null;
-    el.eventPanel.innerHTML = event.songs.map(function (song, i) {
-      const on = song.uid === activeSongUid;
-      const count = song.slides.length;
-      const playing = !!liveSongUid && song.uid === liveSongUid;
-      return '<div class="st-song-row' + (on ? ' active' : '') + (playing ? ' is-live' : '') + '" data-st-song-row="' + esc(song.uid) + '">'
-        + '<button type="button" class="st-song-main" data-st-act="select-song" data-song="' + esc(song.uid) + '" title="Show this song\'s slides">'
-        + '<span class="st-song-num">' + (i + 1) + '</span>'
-        + '<span class="st-song-copy"><span class="st-song-title">' + esc(song.title) + '</span>'
-        + '<span class="st-song-meta">' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span></span>'
-        + '</button>'
-        + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-song="' + esc(song.uid) + '" aria-label="Remove ' + esc(song.title) + ' from the event" title="Remove song">' + IC.trash + '</button>'
-        + '</div>';
-    }).join('');
+    expandedEvents.add(id);
+    if (ev.id !== event.id) {
+      editingEventId = null;
+      store.activeId = ev.id;
+      event = ev;
+      activeSongUid = event.songs[0] ? event.songs[0].uid : null;
+      selected = null;
+      saveEvent();
+      syncLiveDeck();
+    }
+    renderAll();
+    setTimeout(function () {
+      const row = el.eventsPanel && el.eventsPanel.querySelector('.st-ev[data-st-ev="' + id + '"]');
+      if (row && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    }, 20);
+  }
+
+  function addEvent() {
+    if (store.events.length >= MAX_EVENTS) { showToast('You can keep up to ' + MAX_EVENTS + ' events.'); return; }
+    const ev = { id: uid(), name: 'New event', songs: [] };
+    store.events.push(ev);
+    store.activeId = ev.id;
+    event = ev;
+    activeSongUid = null;
+    selected = null;
+    editingEventId = ev.id;
+    addPanelEventId = null;
+    expandedEvents.add(ev.id);
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+    focusRenameInput();
+  }
+
+  function startRenameEvent(id) {
+    if (!store.events.some(function (e) { return e.id === id; })) return;
+    editingEventId = id;
+    renderAll();
+    focusRenameInput();
+  }
+
+  function cancelRenameEvent() {
+    editingEventId = null;
+    renderAll();
+  }
+
+  function saveRenameEvent(id) {
+    const ev = store.events.find(function (e) { return e.id === id; });
+    const input = el.eventsPanel && el.eventsPanel.querySelector('.st-event-edit-input');
+    editingEventId = null;
+    if (!ev) { renderAll(); return; }
+    const name = String(input ? input.value : '').trim().slice(0, MAX_EVENT_NAME);
+    if (name && name !== ev.name) {
+      ev.name = name;
+      saveEvent();
+    }
+    renderAll();
+  }
+
+  function deleteEvent(id) {
+    const idx0 = store.events.findIndex(function (e) { return e.id === id; });
+    if (idx0 < 0) return;
+    const ev = store.events[idx0];
+    const count = ev.songs.length;
+    const msg = 'Delete the event “' + (ev.name || 'Untitled event') + '”'
+      + (count ? ' and its ' + count + ' song' + (count === 1 ? '' : 's') : '') + '? This cannot be undone.';
+    const run = function () {
+      const idx = store.events.findIndex(function (e) { return e.id === id; });
+      if (idx < 0) return;
+      const removed = store.events[idx];
+      store.events.splice(idx, 1);
+      if (!store.events.length) store.events.push({ id: uid(), name: 'New event', songs: [] });
+      expandedEvents.delete(id);
+      if (addPanelEventId === id) addPanelEventId = null;
+      if (removed.id === event.id) {
+        store.activeId = store.events[Math.min(idx, store.events.length - 1)].id;
+        event = activeEvent();
+        activeSongUid = event.songs[0] ? event.songs[0].uid : null;
+        selected = null;
+        expandedEvents.add(event.id);
+      }
+      editingEventId = null;
+      saveEvent();
+      syncLiveDeck();
+      renderAll();
+      showToast('Deleted “' + (removed.name || 'event') + '”');
+    };
+    if (typeof window.confirmDangerous === 'function') window.confirmDangerous(msg, 'Delete', run);
+    else run();
   }
 
   function songSearchResults() {
@@ -487,46 +671,47 @@
     return out.concat(lyricHits).slice(0, 40);
   }
 
-  function inEvent(songId) {
-    return event.songs.some(function (s) { return s.songId === songId; });
-  }
-
   function renderSearchResults() {
-    if (!el.results) return;
-    if (sideTab !== 'add') return;
+    if (!el.eventsPanel || !addPanelEventId) return;
+    const target = store.events.find(function (e) { return e.id === addPanelEventId; });
+    if (!target) return;
+    const meta = el.eventsPanel.querySelector('#stSearchMeta');
+    const resultsEl = el.eventsPanel.querySelector('#stResults');
+    if (!meta || !resultsEl) return;
     if (typeof songsReady !== 'undefined' && !songsReady) {
-      el.searchMeta.textContent = 'Loading songs…';
-      el.results.innerHTML = '';
+      meta.textContent = 'Loading songs…';
+      resultsEl.innerHTML = '';
       return;
     }
     const q = String(searchQuery || '').trim();
     if (!q) {
-      el.searchMeta.textContent = '';
-      el.results.innerHTML = '<div class="st-empty"><strong>Find songs to add</strong><span>Type a song title, number or a lyric line. Tap Add to put the song in this event.</span></div>';
+      meta.textContent = '';
+      resultsEl.innerHTML = '<div class="st-empty"><strong>Find songs to add</strong><span>Type a song title, number or a lyric line. Tap Add to put the song in this event.</span></div>';
       return;
     }
     const results = songSearchResults();
-    el.searchMeta.textContent = results.length ? (results.length === 40 ? 'First 40 matches' : results.length + ' match' + (results.length === 1 ? '' : 'es')) : 'No matches';
+    meta.textContent = results.length ? (results.length === 40 ? 'First 40 matches' : results.length + ' match' + (results.length === 1 ? '' : 'es')) : 'No matches';
     if (!results.length) {
-      el.results.innerHTML = '<div class="st-empty"><strong>No songs found</strong><span>Try a different word, song number or title.</span></div>';
+      resultsEl.innerHTML = '<div class="st-empty"><strong>No songs found</strong><span>Try a different word, song number or title.</span></div>';
       return;
     }
-    el.results.innerHTML = results.map(function (r) {
+    resultsEl.innerHTML = results.map(function (r) {
       const s = r.song;
       const book = typeof bookName === 'function' ? bookName(r.key) : r.key;
-      const added = inEvent(s.id);
+      const added = target.songs.some(function (x) { return x.songId === s.id; });
       return '<div class="st-result">'
         + '<div class="st-result-copy"><span class="st-result-title">' + esc(s.title || 'Untitled') + '</span>'
         + '<span class="st-result-meta">' + esc(book) + (s.number ? ' · No. ' + esc(s.number) : '') + (added ? ' · In event' : '') + '</span></div>'
-        + '<button type="button" class="st-add-btn" data-st-act="add-song" data-song-id="' + esc(s.id) + '"' + (added ? ' disabled' : '') + '>' + (added ? 'Added' : '+ Add') + '</button>'
+        + '<button type="button" class="st-add-btn" data-st-act="add-song" data-song-id="' + esc(s.id) + '" data-event="' + esc(target.id) + '"' + (added ? ' disabled' : '') + '>' + (added ? 'Added' : '+ Add') + '</button>'
         + '</div>';
     }).join('');
   }
 
-  function addSongById(songId) {
+  function addSongById(songId, eventId) {
     if (typeof SONG_BY_ID === 'undefined') return;
     const entry = SONG_BY_ID[songId];
     if (!entry) return;
+    const target = (eventId && store.events.find(function (e) { return e.id === eventId; })) || event;
     const song = entry.song;
     const bookLabel = (typeof bookName === 'function' ? bookName(entry.key) : entry.catName) || '';
     let slides = [];
@@ -544,32 +729,40 @@
       bookLabel: bookLabel,
       slides: slides,
     };
-    event.songs.push(item);
+    if (target.id !== event.id) {
+      store.activeId = target.id;
+      event = target;
+    }
+    target.songs.push(item);
+    expandedEvents.add(target.id);
     activeSongUid = item.uid;
     selected = { songUid: item.uid, idx: 0 };
     saveEvent();
     syncLiveDeck();
     renderAll();
-    renderSearchResults();
     showToast('Added “' + item.title + '”');
     setTimeout(scrollSlidesTop, 40);
+    focusSearchInput();
   }
 
-  function selectSong(songUid) {
-    const song = findSong(songUid);
+  function selectSong(eventId, songUid) {
+    const ev = (eventId && store.events.find(function (e) { return e.id === eventId; })) || event;
+    const song = ev.songs.find(function (s) { return s.uid === songUid; });
     if (!song) return;
-    const keepFocus = !!(el.eventPanel && document.activeElement && el.eventPanel.contains(document.activeElement) && document.activeElement.classList.contains('st-song-main'));
+    if (ev.id !== event.id) {
+      store.activeId = ev.id;
+      event = ev;
+      saveEvent();
+      syncLiveDeck();
+    }
     activeSongUid = songUid;
     selected = { songUid: songUid, idx: 0 };
-    renderSections();
-    renderPreviews();
-    renderEventList();
-    updateThumbStates();
+    renderAll();
     scrollSlidesTop();
-    if (keepFocus) {
-      const btn = el.eventPanel.querySelector('.st-song-row.active .st-song-main');
+    setTimeout(function () {
+      const btn = el.eventsPanel && el.eventsPanel.querySelector('.st-song-row.active .st-song-main');
       if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
-    }
+    }, 20);
   }
 
   function selectSlide(songUid, idx) {
@@ -594,7 +787,7 @@
     if (!el.slideSections) return;
     if (!event.songs.length) {
       el.slideSections.innerHTML = '<div class="st-empty st-empty-wide"><strong>Your event is empty</strong><span>Add songs from the left. Each song becomes a set of slides you can preview, drag to reorder and edit before you present.</span>'
-        + '<button type="button" class="st-btn primary" data-st-tab="add">Add songs</button></div>';
+        + '<button type="button" class="st-btn primary" data-st-act="event-add-toggle" data-event="' + esc(event.id) + '">Add songs</button></div>';
       return;
     }
     let song = findSong(activeSongUid);
@@ -665,8 +858,8 @@
       main.setAttribute('aria-current', isLiveThumb ? 'true' : (isSel ? 'true' : 'false'));
       main.title = ourLive ? 'Click to show this slide live' : 'Click to preview this slide';
     });
-    if (el.eventPanel) {
-      el.eventPanel.querySelectorAll('.st-song-row').forEach(function (row) {
+    if (el.eventsPanel) {
+      el.eventsPanel.querySelectorAll('.st-song-row').forEach(function (row) {
         row.classList.toggle('is-live', !!liveSongUid && row.dataset.stSongRow === liveSongUid);
       });
     }
@@ -794,8 +987,7 @@
     if (!built) return;
     ensureSelection();
     if (document.activeElement !== el.eventName && el.eventName.value !== event.name) el.eventName.value = event.name;
-    renderEventList();
-    if (sideTab === 'add') renderSearchResults();
+    renderEventsPanel();
     renderSections();
     renderPreviews();
     updateHeader();
@@ -870,14 +1062,29 @@
       case 'start':
         if (isOurLive()) endShow(); else startShow();
         break;
+      case 'event-new': addEvent(); break;
+      case 'event-toggle': toggleEvent(actEl.dataset.event); break;
+      case 'event-rename': startRenameEvent(actEl.dataset.event); break;
+      case 'event-rename-save': saveRenameEvent(actEl.dataset.event); break;
+      case 'event-rename-cancel': cancelRenameEvent(); break;
+      case 'event-delete': deleteEvent(actEl.dataset.event); break;
+      case 'event-add-toggle':
+        if (actEl.dataset.event) {
+          expandedEvents.add(actEl.dataset.event);
+          addPanelEventId = actEl.dataset.event;
+          renderAll();
+          focusSearchInput();
+        }
+        break;
+      case 'event-add-close': addPanelEventId = null; renderAll(); break;
       case 'song-up': moveSong(songUid, -1); break;
       case 'song-down': moveSong(songUid, 1); break;
-      case 'song-remove': removeSong(songUid); break;
+      case 'song-remove': removeSong(songUid, actEl.dataset.event); break;
       case 'add-slide': openEditor(songUid, -1); break;
       case 'slide-edit': openEditor(songUid, idx); break;
       case 'slide-remove': removeSlide(songUid, idx); break;
-      case 'select-song': selectSong(songUid); break;
-      case 'add-song': addSongById(actEl.dataset.songId); break;
+      case 'select-song': selectSong(actEl.dataset.event, songUid); break;
+      case 'add-song': addSongById(actEl.dataset.songId, actEl.dataset.event); break;
       case 'live-prev': send({ cmd: 'prev' }); break;
       case 'live-next': send({ cmd: 'next' }); break;
       case 'live-toggle': send({ cmd: 'togglePlay' }); break;
@@ -926,15 +1133,18 @@
     renderAll();
   }
 
-  function removeSong(songUid) {
-    const i = findSongIndex(songUid);
+  function removeSong(songUid, eventId) {
+    const ev = (eventId && store.events.find(function (e) { return e.id === eventId; })) || event;
+    const i = ev.songs.findIndex(function (s) { return s.uid === songUid; });
     if (i < 0) return;
-    const name = event.songs[i].title;
-    event.songs.splice(i, 1);
-    if (activeSongUid === songUid) activeSongUid = event.songs[i] ? event.songs[i].uid : (event.songs[0] ? event.songs[0].uid : null);
-    ensureSelection();
+    const name = ev.songs[i].title;
+    ev.songs.splice(i, 1);
+    if (ev.id === event.id) {
+      if (activeSongUid === songUid) activeSongUid = ev.songs[i] ? ev.songs[i].uid : (ev.songs[0] ? ev.songs[0].uid : null);
+      ensureSelection();
+      syncLiveDeck();
+    }
     saveEvent();
-    syncLiveDeck();
     renderAll();
     showToast('Removed “' + name + '”');
   }
@@ -1479,11 +1689,26 @@
   document.addEventListener('keydown', onStudioKey);
   document.addEventListener('keydown', onStudioClipKey);
 
+  function reloadFromStorage() {
+    store = loadStore();
+    event = activeEvent();
+    if (!findSong(activeSongUid)) {
+      activeSongUid = event.songs[0] ? event.songs[0].uid : null;
+      selected = null;
+    }
+    editingEventId = null;
+    addPanelEventId = null;
+    expandedEvents = new Set([event.id]);
+    if (built) renderAll();
+  }
+
   window.LabuStudio = {
     open: function (pushFlag) { open(pushFlag); },
     refresh: function () { renderAll(); },
     closeEditor: closeEditor,
     closeSettings: closeSettings,
+    exportData: function () { return clone(store); },
+    reloadFromStorage: reloadFromStorage,
   };
 
   // Build hidden markup now so the first open is instant.

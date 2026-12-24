@@ -566,6 +566,50 @@ async function handleProposal(request) {
 // ── normal-user account sync ──
 // Each signed-in user has one private snapshot. Writes are versioned so two
 // devices cannot silently overwrite each other; the client resolves a 409.
+function checkStudioSlide(slide) {
+  requireObject(slide, 'data.studio slide');
+  if (!isSafeId(slide.uid)) throw new HttpError(400, 'slide uid is invalid');
+  if (slide.kind === 'title') {
+    if (slide.type !== 'title') throw new HttpError(400, 'slide type is invalid');
+    if (typeof slide.title !== 'string' || slide.title.length > 500) throw new HttpError(400, 'slide title is invalid');
+    if (typeof slide.subtitle !== 'string' || slide.subtitle.length > 500) throw new HttpError(400, 'slide subtitle is invalid');
+    if (!Array.isArray(slide.lines) || slide.lines.length !== 0) throw new HttpError(400, 'slide lines are invalid');
+    return;
+  }
+  if (slide.kind !== 'stanza' || !VERSE_TYPES.has(slide.type)) throw new HttpError(400, 'slide kind is invalid');
+  if (typeof slide.label !== 'string' || slide.label.length > 200) throw new HttpError(400, 'slide label is invalid');
+  if (typeof slide.verse !== 'number' || !Number.isInteger(slide.verse) || slide.verse < 0 || slide.verse > 99) {
+    throw new HttpError(400, 'slide verse is invalid');
+  }
+  if (!Array.isArray(slide.lines) || slide.lines.length > 400 ||
+      !slide.lines.every(x => typeof x === 'string' && x.length <= 2000)) {
+    throw new HttpError(400, 'slide lines are invalid');
+  }
+}
+function checkStudioData(studio) {
+  requireObject(studio, 'data.studio');
+  if (studio.activeId != null && studio.activeId !== '' && !isSafeId(studio.activeId)) {
+    throw new HttpError(400, 'data.studio.activeId is invalid');
+  }
+  if (!Array.isArray(studio.events) || studio.events.length > 100) {
+    throw new HttpError(400, 'data.studio.events must be a list');
+  }
+  for (const ev of studio.events) {
+    requireObject(ev, 'data.studio event');
+    if (!isSafeId(ev.id)) throw new HttpError(400, 'event id is invalid');
+    if (typeof ev.name !== 'string' || ev.name.length > 120) throw new HttpError(400, 'event name is invalid');
+    if (!Array.isArray(ev.songs) || ev.songs.length > 300) throw new HttpError(400, 'event songs must be a list');
+    for (const song of ev.songs) {
+      requireObject(song, 'data.studio song');
+      if (!isSafeId(song.uid)) throw new HttpError(400, 'song uid is invalid');
+      if (typeof song.songId !== 'string' || song.songId.length > 200) throw new HttpError(400, 'song id is invalid');
+      if (typeof song.title !== 'string' || song.title.length > 500) throw new HttpError(400, 'song title is invalid');
+      if (typeof song.bookLabel !== 'string' || song.bookLabel.length > 200) throw new HttpError(400, 'song book label is invalid');
+      if (!Array.isArray(song.slides) || song.slides.length > 400) throw new HttpError(400, 'song slides must be a list');
+      for (const slide of song.slides) checkStudioSlide(slide);
+    }
+  }
+}
 function normalizeSyncData(value) {
   requireObject(value, 'data');
   if (value.app !== 'khristian-labu') throw new HttpError(400, 'data.app must be khristian-labu');
@@ -630,6 +674,7 @@ function normalizeSyncData(value) {
   if (value.accent != null && (typeof value.accent !== 'string' || !/^[a-z]{1,40}$/.test(value.accent))) {
     throw new HttpError(400, 'data.accent is invalid');
   }
+  if (value.studio != null) checkStudioData(value.studio);
   return value;
 }
 
