@@ -749,10 +749,13 @@ await section('playlists', async () => {
   await page.waitForSelector('#searchModal:not(.open)', { state: 'attached' });
   await page.evaluate(() => openPlaylist(currentPlaylistId));
   await page.waitForSelector('#listHeader a:has-text("Rename")');
-  // rename via prompt
-  page.once('dialog', d => d.accept('E2E Renamed'));
+  // rename via the app's dialog (no browser prompt)
   await page.locator('#listHeader').locator('a:has-text("Rename")').click();
-  await page.waitForTimeout(400);
+  await page.waitForSelector('#playlistRenameModal.open');
+  await page.fill('#playlistRenameInput', 'E2E Renamed');
+  await page.locator('#playlistRenameModal').locator('button:has-text("Save")').click();
+  await page.waitForSelector('#playlistRenameModal:not(.open)', { state: 'attached' });
+  await page.waitForTimeout(250);
   ok('rename handled', (await page.textContent('#listHeader')).includes('E2E Renamed'));
   // delete playlist
   await page.locator('#listHeader').locator('a:has-text("Delete")').click();

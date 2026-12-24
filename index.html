@@ -542,6 +542,27 @@ Second verse line 2"></textarea>
   </div>
 </div>
 
+<!-- PLAYLIST RENAME MODAL -->
+<div class="modal-overlay" id="playlistRenameModal" data-action="closeModal" data-modal="playlistRenameModal" data-backdrop>
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="playlistRenameTitle">
+    <div class="modal-header">
+      <h3 id="playlistRenameTitle">Rename playlist</h3>
+      <button type="button" class="modal-close" data-action="closeModal" data-modal="playlistRenameModal" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label for="playlistRenameInput">Playlist name</label>
+        <input type="text" id="playlistRenameInput" maxlength="80" autocomplete="off" data-autofocus data-enter-action="savePlaylistRename">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" type="button" data-action="closeModal" data-modal="playlistRenameModal">Cancel</button>
+      <button class="btn btn-primary" type="button" data-action="savePlaylistRename">Save</button>
+    </div>
+  </div>
+</div>
+
+
 <!-- SETTINGS PAGE -->
 <div class="view" id="settingsView">
   <div class="settings-page">

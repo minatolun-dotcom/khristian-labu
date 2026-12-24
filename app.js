@@ -1,5 +1,5 @@
 // ─── DATA ───
-const DATA_VERSION = 44; // ponytail: bump when the corpus changes so cached gzip/IndexedDB reload
+const DATA_VERSION = 45; // ponytail: bump when the corpus changes so cached gzip/IndexedDB reload
 let CORPUS_HASH = '';
 function dataQuery() {
   const parts = [];
@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.92'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.93'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -80,6 +80,8 @@ else openHistory = openHistory.filter(x => x && typeof x.id === 'string').map(x 
 function saveOpenHistory() { localStorage.setItem('labu_open_history', JSON.stringify(openHistory)); }
 let playlists = readJSON('labu_playlists', [], Array.isArray).filter(p => p && typeof p.id === 'string' && Array.isArray(p.songs));
 let currentPlaylistId = null;
+let playlistEditMode = false;
+let _renamePlaylistId = null;
 let listSortMode = 'num';
 let _wakeLockObj = null, _wakeOn = localStorage.getItem('labu_wake') === '1';
 let _hapticsOn = localStorage.getItem('labu_haptics') !== '0';
@@ -2102,11 +2104,11 @@ function clearSearchInput() {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (document.getElementById('confirmModal')?.classList.contains('open')) return;
-  if (document.getElementById('chordModal')?.classList.contains('open')) { requestCloseChordEditor(); return; }
+  if (document.getElementById('chordModal')?.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); requestCloseChordEditor(); return; }
   const bookMenu = document.getElementById('searchBookMenu');
   const sortMenu = document.getElementById('searchSortMenu');
-  if ((bookMenu && !bookMenu.hidden) || (sortMenu && !sortMenu.hidden)) { closeSearchMenus(); return; }
-  if (document.getElementById('searchModal')?.classList.contains('open')) { closeSearchModal(); return; }
+  if ((bookMenu && !bookMenu.hidden) || (sortMenu && !sortMenu.hidden)) { e.stopImmediatePropagation(); closeSearchMenus(); return; }
+  if (document.getElementById('searchModal')?.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); closeSearchModal(); return; }
 });
 
 // ─── NAVIGATION ───
@@ -3284,18 +3286,49 @@ function toggleSort() {
   openCategory(currentCat, true);
 }
 
+function isPlaylistEditing() {
+  return currentListKind === 'playlist' && !!playlistEditMode;
+}
+function songSwipeHintHTML() {
+  const playlistIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+  return '<span class="song-swipe-hint" aria-hidden="true">'
+    + '<span class="ssh ssh-playlist">'+playlistIcon+'<b>Playlist</b></span>'
+    + '<span class="ssh ssh-fav">'+SVG.heart+'<b>Favourite</b></span>'
+    + '</span>';
+}
+function playlistEditControlsHTML(song, pl, index) {
+  const title = escAttr(song.title || 'song');
+  return '<div class="pe-controls">'
+    + '<button type="button" class="pe-drag" data-playlist-drag="1" aria-label="Drag to reorder '+title+'" title="Drag to reorder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg></button>'
+    + '<button type="button" class="pe-move" data-action="playlistMoveUp" data-sid="'+escAttr(song.id)+'" aria-label="Move '+title+' up" title="Move up"'+(index <= 0 ? ' disabled' : '')+'>↑</button>'
+    + '<button type="button" class="pe-move" data-action="playlistMoveDown" data-sid="'+escAttr(song.id)+'" aria-label="Move '+title+' down" title="Move down"'+(index >= pl.songs.length - 1 ? ' disabled' : '')+'>↓</button>'
+    + '<button type="button" class="pe-remove" data-action="playlistRemoveSong" data-sid="'+escAttr(song.id)+'" aria-label="Remove '+title+' from playlist" title="Remove">Remove</button>'
+    + '</div>';
+}
 function songListFragment(songs, bookName) {
   const frag = document.createDocumentFragment();
   const sorted = [...songs];
-  if (listSortMode === 'name') sorted.sort((a, b) => (a.title || '').replace(/^[\s\d.)\-]+/, '').localeCompare((b.title || '').replace(/^[\s\d.)\-]+/, ''), undefined, {sensitivity:'base'}));
+  if (listSortMode === 'name' && currentListKind !== 'playlist') sorted.sort((a, b) => (a.title || '').replace(/^[\s\d.)\-]+/, '').localeCompare((b.title || '').replace(/^[\s\d.)\-]+/, ''), undefined, {sensitivity:'base'}));
+  const editing = isPlaylistEditing();
+  const editPl = editing ? playlists.find(p => p.id === currentPlaylistId) : null;
   sorted.forEach((song, i) => {
     const item = document.createElement('div');
     item.className = 'song-item';
     item.dataset.sid = song.id;
-    item.onclick = () => openSong(song);
+    item.onclick = e => {
+      if (e.target.closest('[data-action], .pe-controls, .pe-drag')) return;
+      if (isPlaylistEditing()) return;
+      if (item.classList.contains('swiping')) return;
+      openSong(song);
+    };
     const meta = [bookName, song.author, song.key ? 'Key: ' + song.key : ''].filter(Boolean).join(' · ');
     const numDisplay = song.number || (i+1);
-    item.innerHTML = '<div class="song-num">'+esc(String(numDisplay))+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div><div class="song-author">'+esc(song.author || '')+'</div>';
+    const editRow = editing && editPl;
+    if (editRow) item.classList.add('pe-row');
+    const tail = editRow
+      ? playlistEditControlsHTML(song, editPl, editPl.songs.indexOf(song.id))
+      : songSwipeHintHTML();
+    item.innerHTML = '<div class="song-num">'+esc(String(numDisplay))+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div><div class="song-author">'+esc(song.author || '')+'</div>' + tail;
     frag.appendChild(item);
   });
   return frag;
@@ -3303,6 +3336,7 @@ function songListFragment(songs, bookName) {
 function renderSongList(songs) {
   const grid = document.getElementById('songGrid');
   _stashCurrentList(); // keep the outgoing list's rows so back-nav re-attaches them
+  grid.classList.toggle('playlist-editing', isPlaylistEditing());
   grid.innerHTML = '';
   if (!songs.length) { grid.innerHTML = '<div class="no-results"><div class="icon">'+SVG.search+'</div><p>No songs found</p></div>'; scheduleListFastScroll(); return; }
   const bookName = currentCat ? SONGS[currentCat].info.name : '';
@@ -3442,12 +3476,134 @@ async function prewarmViews() {
 
 // ponytail: delegate song-item clicks so cached/restored lists (whose innerHTML
 // round-trip drops the onclick closure) stay clickable.
+let _suppressRowClickUntil = 0;
+document.addEventListener('click', e => {
+  if (!e.target.closest || !e.target.closest('#songGrid .song-item')) return;
+  if (Date.now() >= _suppressRowClickUntil) return;
+  _suppressRowClickUntil = 0;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 document.getElementById('songGrid').addEventListener('click', e => {
+  if (e.target.closest('[data-action], .pe-controls, .pe-drag')) return;
+  if (isPlaylistEditing()) return;
   const item = e.target.closest('.song-item');
   if (!item || !item.dataset.sid) return;
+  if (item.classList.contains('swiping')) return;
   const song = currentList.find(s => s.id === item.dataset.sid);
   if (song) openSong(song);
 });
+
+// ponytail: swipe a song row left to add or remove a favourite, right to open
+// the playlist chooser. A tap still opens the song and a vertical drag scrolls.
+(function attachSongRowSwipe() {
+  const grid = document.getElementById('songGrid');
+  if (!grid) return;
+  const SLOP = 9, COMMIT = 64, MAX_PULL = 92;
+  let g = null;
+  function swipeRow(target) {
+    if (!target || !target.closest) return null;
+    if (target.closest('button, a, input, select, textarea, [data-action], .pe-controls, .pe-drag')) return null;
+    const row = target.closest('.song-item[data-sid]');
+    if (!row || !grid.contains(row) || !row.dataset.sid) return null;
+    if (row.classList.contains('pe-row')) return null;
+    return row;
+  }
+  function limitFor(row) { return Math.min(MAX_PULL, Math.max(48, row.offsetWidth * 0.34)); }
+  function applyOffset(row, x) {
+    row.style.setProperty('--swipe-x', x.toFixed(1) + 'px');
+    row.style.setProperty('--swipe-reveal', Math.abs(x).toFixed(1) + 'px');
+    row.classList.toggle('swipe-left', x < -1);
+    row.classList.toggle('swipe-right', x > 1);
+    const armed = Math.abs(x) >= Math.min(COMMIT, limitFor(row));
+    row.classList.toggle('swipe-armed', armed);
+    return armed;
+  }
+  function reset(row) {
+    row.classList.remove('swiping', 'swipe-armed', 'swipe-left', 'swipe-right');
+    row.style.removeProperty('--swipe-x');
+    row.style.removeProperty('--swipe-reveal');
+  }
+  function settle(row, delay) {
+    clearTimeout(row._swipeTimer);
+    if (delay) row._swipeTimer = setTimeout(() => reset(row), delay);
+    else reset(row);
+  }
+  function drop() {
+    if (!g) return;
+    const cur = g; g = null;
+    document.body.classList.remove('swipe-dragging');
+    if (cur.locked) settle(cur.row, 0);
+    else reset(cur.row);
+  }
+  function finish(cancelled, e) {
+    if (!g || (e && e.pointerId !== g.pointerId)) return;
+    const cur = g; g = null;
+    document.body.classList.remove('swipe-dragging');
+    if (!cur.locked) { reset(cur.row); return; }
+    try { cur.row.releasePointerCapture(cur.pointerId); } catch (_) {}
+    _suppressRowClickUntil = Date.now() + (cur.armed && !cancelled ? 650 : 380);
+    if (cancelled || !cur.armed) { settle(cur.row, 0); return; }
+    const limit = limitFor(cur.row);
+    if (cur.direction === 'fav') {
+      const add = !isFav(cur.sid);
+      toggleFav(cur.sid);
+      refreshFavListAfterToggle();
+      if (cur.row.isConnected) {
+        const label = cur.row.querySelector('.ssh-fav b');
+        if (label) label.textContent = add ? 'Added' : 'Removed';
+        const sign = cur.dx < 0 ? -1 : 1;
+        applyOffset(cur.row, sign * limit);
+        haptic(10);
+        settle(cur.row, 560);
+      }
+    } else {
+      settle(cur.row, 0);
+      haptic(10);
+      _playlistModalSongId = cur.sid;
+      openPlaylistChooser(cur.sid);
+    }
+  }
+  grid.addEventListener('pointerdown', e => {
+    if (currentView !== 'list' || isPlaylistEditing()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const row = swipeRow(e.target);
+    if (!row) return;
+    if (g) drop();
+    clearTimeout(row._swipeTimer);
+    if (row.classList.contains('swiping')) reset(row);
+    const label = row.querySelector('.ssh-fav b');
+    if (label) label.textContent = isFav(row.dataset.sid) ? 'Unfavourite' : 'Favourite';
+    g = { row, sid: row.dataset.sid, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, locked: false, armed: false, direction: '' };
+  });
+  grid.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.pointerId) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (!g.locked) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { drop(); return; }
+      g.locked = true;
+      g.row.classList.add('swiping');
+      document.body.classList.add('swipe-dragging');
+      try { g.row.setPointerCapture(e.pointerId); } catch (_) {}
+      haptic(5);
+    }
+    const limit = limitFor(g.row);
+    let x = dx;
+    if (Math.abs(x) > limit) x = Math.sign(x) * (limit + (Math.abs(x) - limit) * 0.22);
+    g.dx = x;
+    g.direction = x < 0 ? 'fav' : 'playlist';
+    const wasArmed = g.armed;
+    g.armed = applyOffset(g.row, x);
+    if (g.armed && !wasArmed) haptic(8);
+  });
+  grid.addEventListener('pointerup', e => { if (g && e.pointerId === g.pointerId) finish(false, e); });
+  grid.addEventListener('pointercancel', e => { if (g && e.pointerId === g.pointerId) finish(true, e); });
+  // Touch pointers start captured by the deepest child and lostpointercapture
+  // bubbles, so only treat capture loss from the row itself as an interruption.
+  grid.addEventListener('lostpointercapture', e => { if (g && g.locked && e.target === g.row && e.pointerId === g.pointerId) finish(true, e); });
+  window.addEventListener('scroll', () => { if (g && !g.locked) drop(); }, { passive: true });
+})();
 
 // ponytail: Android-style gallery swipe — current and neighbor cards travel
 // together with the finger. Previews are rendered after the current song settles,
@@ -5877,8 +6033,8 @@ function songBookKey(song) {
 }
 // ponytail: build a plain-text copy of a song (title + songbook/number + verses), used
 // by copy/share. Skip the 'p' Doh reference verse — it is shown as the Key line instead.
-function songToText(id) {
-  const song = currentList.find(s => s.id === id);
+function songToText(id, songOverride) {
+  const song = songOverride || currentList.find(s => s.id === id) || findSongById(id);
   if (!song) return '';
   const lines = [song.title || ''];
   const book = songBookKey(song);
@@ -5894,9 +6050,9 @@ function songToText(id) {
   return lines.join('\n\n');
 }
 
-async function shareSong(id) {
-  const song = currentList.find(s => s.id === id);
-  const text = songToText(id);
+async function shareSong(id, songOverride) {
+  const song = songOverride || currentList.find(s => s.id === id) || findSongById(id);
+  const text = songToText(id, song);
   const shareData = { title: song ? (song.title || 'Song') : 'Song', text, dialogTitle: 'Share song' };
   // ponytail: native Capacitor Share opens the Android sheet; fall back to web share, then clipboard.
   const cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
@@ -7861,8 +8017,77 @@ async function doDelete() {
 }
 
 // ─── MODALS ───
-function openModal(id) { document.getElementById(id).classList.add('open'); }
-function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+// One shared modal layer: a focus trap, focus restore to the opener, scroll lock,
+// and stacked dialogs where each close only affects the top one.
+const MODAL_FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+let _modalStack = [];
+function _modalFocusableList(overlay) {
+  if (!overlay) return [];
+  return [...overlay.querySelectorAll(MODAL_FOCUSABLE)].filter(el =>
+    el.getClientRects().length > 0 && !el.closest('.is-hidden, [hidden]') && !el.closest('[disabled]')
+  );
+}
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el.classList.contains('open')) { document.documentElement.classList.add('modal-open'); return; }
+  const active = document.activeElement;
+  const opener = active && active !== document.body && !el.contains(active) ? active : null;
+  _modalStack.push({ id, opener });
+  el.classList.add('open');
+  document.documentElement.classList.add('modal-open');
+  const modal = el.querySelector('.modal') || el;
+  if (!modal.hasAttribute('tabindex')) modal.setAttribute('tabindex', '-1');
+  requestAnimationFrame(() => {
+    if (!el.classList.contains('open')) return;
+    const top = _modalStack[_modalStack.length - 1];
+    if (!top || top.id !== id) return;
+    if (el.contains(document.activeElement) && document.activeElement !== el) return;
+    const list = _modalFocusableList(el);
+    const target = list.find(n => n.hasAttribute('data-autofocus')) || list[0] || modal;
+    try { target.focus({ preventScroll: true }); } catch (_) {}
+  });
+}
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (!el || !el.classList.contains('open')) return;
+  el.classList.remove('open');
+  const idx = _modalStack.findIndex(x => x.id === id);
+  let entry = null, wasTop = false;
+  if (idx >= 0) {
+    wasTop = idx === _modalStack.length - 1;
+    entry = _modalStack.splice(idx, 1)[0];
+  }
+  if (!_modalStack.length) document.documentElement.classList.remove('modal-open');
+  if (!wasTop || !entry) return;
+  requestAnimationFrame(() => {
+    const top = _modalStack[_modalStack.length - 1];
+    const op = entry.opener;
+    const topEl = top ? document.getElementById(top.id) : null;
+    if (op && op.isConnected && op.getClientRects().length && (!topEl || topEl.contains(op))) {
+      try { op.focus({ preventScroll: true }); return; } catch (_) {}
+    }
+    if (topEl) {
+      const list = _modalFocusableList(topEl);
+      const target = list[0] || topEl.querySelector('.modal') || topEl;
+      try { target.focus({ preventScroll: true }); } catch (_) {}
+    }
+  });
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || !_modalStack.length) return;
+  const top = _modalStack[_modalStack.length - 1];
+  const overlay = document.getElementById(top.id);
+  if (!overlay || !overlay.classList.contains('open')) return;
+  const list = _modalFocusableList(overlay);
+  const modal = overlay.querySelector('.modal') || overlay;
+  if (!list.length) { e.preventDefault(); try { modal.focus({ preventScroll: true }); } catch (_) {} return; }
+  const first = list[0], last = list[list.length - 1], active = document.activeElement;
+  if (!overlay.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  const atContainer = active === overlay || active === modal;
+  if (e.shiftKey && (active === first || atContainer)) { e.preventDefault(); last.focus(); return; }
+  if (!e.shiftKey && (active === last || atContainer)) { e.preventDefault(); first.focus(); }
+});
 
 // ─── UTILS ───
 // ponytail: reuse one detached div instead of allocating per call — esc() runs on
@@ -7882,18 +8107,28 @@ function hl(text, q) {
 function toggleSidebar() {
   // ponytail: refresh the per-collection counts — the menu is rendered before the
   // corpus finishes loading, so stale "0 songs" labels were showing on desktop.
+  const el = document.getElementById('sidebarModal');
+  if (el && el.classList.contains('open')) { closeSidebar(); return; }
   if (typeof renderSidebarGroups === 'function') renderSidebarGroups();
-  document.getElementById('sidebarModal').classList.toggle('open');
+  openModal('sidebarModal');
 }
 function closeSidebar() {
-  document.getElementById('sidebarModal').classList.remove('open');
+  closeModal('sidebarModal');
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') {
-  closeSidebar();
+// Escape closes only the topmost dialog (or search modal); menus close first.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
   closeWaMenu();
-  // ponytail: Escape closes any open modal (settings, export, playlist, add/edit, confirm…).
-  document.querySelectorAll('.modal-overlay.open').forEach(m => closeModal(m.id));
-} });
+  const top = _modalStack[_modalStack.length - 1];
+  if (top) {
+    if (top.id === 'searchModal') closeSearchModal();
+    else if (top.id === 'sidebarModal') closeSidebar();
+    else closeModal(top.id);
+    return;
+  }
+  const openOverlay = document.querySelector('.modal-overlay.open');
+  if (openOverlay) { if (openOverlay.id === 'sidebarModal') closeSidebar(); else closeModal(openOverlay.id); }
+});
 
 // ponytail: hardware Back on Android. Mirrors web: overlay/search closes first, then SPA history,
 // then double-press at root exits. (history.back() drives the existing popstate/applyState.)
@@ -7909,7 +8144,16 @@ function onHardwareBack() {
   if (CE.wheel) { ceCloseWheel(); return; }
   const sz = document.getElementById('solfaZoom');
   if (sz && sz.classList.contains('open')) { closeSolfaZoom(); return; }
-  const overlays = ['confirmModal', 'exportModal', 'playlistModal', 'songModal', 'songbookModal', 'bookModal', 'findReplaceModal', 'sidebarModal', 'galleryModal', 'imagePreviewModal'];
+  const topModal = _modalStack[_modalStack.length - 1];
+  if (topModal) {
+    const id = topModal.id;
+    if (id === 'searchModal') closeSearchModal();
+    else if (id === 'sidebarModal') closeSidebar();
+    else if (id === 'chordModal') requestCloseChordEditor();
+    else closeModal(id);
+    return;
+  }
+  const overlays = ['confirmModal', 'exportModal', 'playlistModal', 'songModal', 'songbookModal', 'bookModal', 'findReplaceModal', 'sidebarModal', 'galleryModal', 'imagePreviewModal', 'playlistRenameModal'];
   for (const id of overlays) {
     const el = document.getElementById(id);
     if (el && el.classList.contains('open')) {
@@ -7971,6 +8215,7 @@ async function openHistoryPage(push) {
   _rv.listKind = 'history'; _rv.cat = null; _rv.pid = null;
   if (push !== false && restoreList('history')) {  navPush(); return; }
   showView('list');
+  document.getElementById('songGrid').classList.remove('playlist-editing');
   document.getElementById('listHeader').innerHTML =
     '<div class="list-head-row"><h2>History</h2>'
     + (songs.length ? '<button data-action="clearOpenHistory" class="list-action-btn">Clear history</button>' : '')
@@ -7986,9 +8231,13 @@ async function openHistoryPage(push) {
       item.className = 'song-item fade-in';
       item.dataset.sid = song.id;
       item.style.animationDelay = Math.min(i * 0.02, 0.5) + 's';
-      item.onclick = () => openSong(song);
+      item.onclick = e => {
+        if (e.target.closest('[data-action]')) return;
+        if (item.classList.contains('swiping')) return;
+        openSong(song);
+      };
       const meta = [song.catName, fmtOpenTime(song._openedAt)].filter(Boolean).join(' \u00b7 ');
-      item.innerHTML = '<div class="song-num">'+esc(song.number || '')+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div>';
+      item.innerHTML = '<div class="song-num">'+esc(song.number || '')+'</div><div class="song-info"><div class="song-title">'+esc(song.title)+'</div><div class="song-meta">'+esc(meta)+'</div></div>' + songSwipeHintHTML();
       grid.appendChild(item);
     });
   }
@@ -8025,14 +8274,40 @@ async function openRecents() {
   navPush();
 }
 
+// ─── SONG ROW QUICK ACTIONS ───
+function findSongById(id) {
+  if (!id) return null;
+  const cur = (currentList || []).find(s => s && s.id === id);
+  if (cur) return cur;
+  for (const k of CAT_ORDER) {
+    const list = (SONGS[k] && SONGS[k].songs) || [];
+    const s = list.find(x => x.id === id);
+    if (s) return Object.assign({}, s, { cat: k, catName: SONGS[k].info.name });
+  }
+  return null;
+}
+function refreshFavListAfterToggle() {
+  if (currentView !== 'list' || currentListKind !== 'fav') return;
+  const songs = getFavSongs();
+  currentList = songs;
+  document.getElementById('listHeader').innerHTML = '<h2>Favourites</h2><p>'+songs.length+' saved song'+(songs.length!==1?'s':'')+'</p>';
+  delete _listCache['fav']; delete _listNodes['fav'];
+  renderSongList(songs);
+  if (!songs.length) document.getElementById('songGrid').innerHTML = '<div class="no-results"><div class="icon">'+SVG.heart+'</div><p>No favourites yet.<br>Tap the heart on any song to save it here.</p></div>';
+  _renderedListKey = 'fav';
+  saveListCache('fav');
+}
+
 // ─── CUSTOM LISTS (PLAYLISTS) ───
 function openPlaylists() {
+  playlistEditMode = false;
   currentCat = null; currentList = []; currentListKind = 'playlists'; currentGroup = null; currentPlaylistId = null;
   _rv.listKind = 'playlists'; _rv.cat = null; _rv.pid = null;
   showView('list');
   document.getElementById('listHeader').innerHTML = '<h2>Playlist</h2><p>'+playlists.length+' playlist'+(playlists.length!==1?'s':'')+'</p>';
   const grid = document.getElementById('songGrid');
   _stashCurrentList();
+  grid.classList.remove('playlist-editing');
   grid.innerHTML = '';
   _renderedListKey = 'playlists';
   saveListCache('playlists');
@@ -8048,10 +8323,7 @@ function openPlaylists() {
 
   navPush();
 }
-async function openPlaylist(pid) {
-  await ensureSongs();
-  const pl = playlists.find(p => p.id === pid);
-  if (!pl) { openPlaylists(); return; }
+function playlistSongsFor(pl) {
   const songs = [];
   pl.songs.forEach(id => {
     CAT_ORDER.forEach(k => {
@@ -8059,17 +8331,161 @@ async function openPlaylist(pid) {
       if (s) songs.push({...s, cat: k, catName: SONGS[k].info.name});
     });
   });
+  return songs;
+}
+function playlistHeaderHTML(pl, songs) {
+  let links = '<a data-action="renamePlaylist" data-id="'+escAttr(pl.id)+'" class="playlist-link">Rename</a> · <a data-action="deletePlaylist" data-id="'+escAttr(pl.id)+'" class="playlist-link playlist-link-danger">Delete</a>';
+  if (songs.length || playlistEditMode) links += ' · <a data-action="togglePlaylistEdit" class="playlist-link">' + (playlistEditMode ? 'Done' : 'Edit order') + '</a>';
+  return '<h2>'+esc(pl.name)+'</h2><p>'+songs.length+' song'+(songs.length===1?'':'s')+' · '+links+'</p>';
+}
+function renderPlaylistScreen(pid) {
+  const pl = playlists.find(p => p.id === pid);
+  if (!pl) return false;
+  const songs = playlistSongsFor(pl);
   currentCat = null; currentList = songs; currentListKind = 'playlist'; currentGroup = null; currentPlaylistId = pid;
   _rv.listKind = 'playlist'; _rv.pid = pid; _rv.cat = null;
-  showView('list');
-  document.getElementById('listHeader').innerHTML = '<h2>'+esc(pl.name)+'</h2><p>'+songs.length+' song'+(songs.length!==1?'s':'')+' · <a data-action="renamePlaylist" data-id="'+pid+'" class="playlist-link">Rename</a> · <a data-action="deletePlaylist" data-id="'+pid+'" class="playlist-link playlist-link-danger">Delete</a></p>';
+  const key = 'playlist:' + pid;
+  delete _listCache[key]; delete _listNodes[key];
+  document.getElementById('listHeader').innerHTML = playlistHeaderHTML(pl, songs);
   renderSongList(songs);
-  _renderedListKey = 'playlist:'+pid;
+  if (!songs.length) {
+    document.getElementById('songGrid').innerHTML = '<div class="no-results"><div class="icon">'+SVG.list+'</div><p>This playlist is empty.<br>Add songs from a song’s actions.</p></div>';
+  }
+  _renderedListKey = key;
+  saveListCache(key);
+  return true;
+}
+async function openPlaylist(pid) {
+  await ensureSongs();
+  const pl = playlists.find(p => p.id === pid);
+  if (!pl) { openPlaylists(); return; }
+  playlistEditMode = false;
+  showView('list');
+  renderPlaylistScreen(pid);
   restoreScroll('playlist:'+pid);
-  saveListCache('playlist:'+pid);
-
   navPush();
 }
+function togglePlaylistEdit() {
+  if (currentListKind !== 'playlist' || !currentPlaylistId) return;
+  playlistEditMode = !playlistEditMode;
+  haptic(8);
+  renderPlaylistScreen(currentPlaylistId);
+  requestAnimationFrame(() => {
+    const link = document.querySelector('#listHeader [data-action="togglePlaylistEdit"]');
+    if (link) link.focus({ preventScroll: true });
+  });
+}
+function focusPlaylistRowControl(songId, action, indexHint) {
+  requestAnimationFrame(() => {
+    const rows = [...document.querySelectorAll('#songGrid .song-item[data-sid]')];
+    let row = songId ? rows.find(r => r.dataset.sid === songId) : null;
+    if (!row && typeof indexHint === 'number') row = rows[Math.max(0, Math.min(rows.length - 1, indexHint))];
+    if (!row) {
+      const link = document.querySelector('#listHeader [data-action="togglePlaylistEdit"]') || document.querySelector('#listHeader .playlist-link');
+      if (link) link.focus({ preventScroll: true });
+      return;
+    }
+    const btn = (action && row.querySelector(`[data-action="${action}"]:not([disabled])`)) || row.querySelector('.pe-drag');
+    if (btn) btn.focus({ preventScroll: true });
+  });
+}
+function movePlaylistSong(songId, delta) {
+  if (!(currentListKind === 'playlist' && currentPlaylistId)) return;
+  const pl = playlists.find(p => p.id === currentPlaylistId);
+  if (!pl) return;
+  const i = pl.songs.indexOf(songId), j = i + delta;
+  if (i < 0 || j < 0 || j >= pl.songs.length) return;
+  [pl.songs[i], pl.songs[j]] = [pl.songs[j], pl.songs[i]];
+  savePlaylists();
+  haptic(8);
+  renderPlaylistScreen(pl.id);
+  focusPlaylistRowControl(songId, delta < 0 ? 'playlistMoveUp' : 'playlistMoveDown');
+}
+function removePlaylistSong(songId) {
+  if (!(currentListKind === 'playlist' && currentPlaylistId)) return;
+  const pl = playlists.find(p => p.id === currentPlaylistId);
+  if (!pl) return;
+  const i = pl.songs.indexOf(songId);
+  if (i < 0) return;
+  pl.songs.splice(i, 1);
+  savePlaylists();
+  haptic(10);
+  if (!pl.songs.length) playlistEditMode = false;
+  renderPlaylistScreen(pl.id);
+  focusPlaylistRowControl(null, null, i);
+}
+function reorderPlaylistSong(songId, targetId, before) {
+  if (!(currentListKind === 'playlist' && currentPlaylistId)) return false;
+  const pl = playlists.find(p => p.id === currentPlaylistId);
+  if (!pl) return false;
+  const from = pl.songs.indexOf(songId), targetIdx = pl.songs.indexOf(targetId);
+  if (from < 0 || targetIdx < 0 || from === targetIdx) return false;
+  const arr = pl.songs.slice();
+  arr.splice(from, 1);
+  let idx = arr.indexOf(targetId);
+  if (idx < 0) return false;
+  if (!before) idx += 1;
+  arr.splice(idx, 0, songId);
+  if (arr.join('\u0000') === pl.songs.join('\u0000')) return false;
+  pl.songs = arr;
+  savePlaylists();
+  renderPlaylistScreen(pl.id);
+  return true;
+}
+// Drag the handle in playlist edit mode to reorder. Up/down buttons remain the
+// keyboard and accessibility path; a drag that is cancelled changes nothing.
+(function attachPlaylistReorderDrag() {
+  const grid = document.getElementById('songGrid');
+  if (!grid) return;
+  let drag = null;
+  function clearMarks() {
+    grid.querySelectorAll('.pe-drop-before, .pe-drop-after').forEach(r => r.classList.remove('pe-drop-before', 'pe-drop-after'));
+  }
+  function finish(cancel) {
+    if (!drag) return;
+    const d = drag; drag = null;
+    d.row.classList.remove('dragging');
+    document.body.classList.remove('pe-dragging');
+    clearMarks();
+    try { d.handle.releasePointerCapture(d.pointerId); } catch (_) {}
+    if (cancel || !d.active || !d.targetId || d.targetId === d.id) return;
+    if (reorderPlaylistSong(d.id, d.targetId, d.before)) haptic(10);
+  }
+  grid.addEventListener('pointerdown', e => {
+    if (!(currentView === 'list' && currentListKind === 'playlist' && playlistEditMode)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const handle = e.target.closest('.pe-drag');
+    if (!handle) return;
+    const row = handle.closest('.song-item[data-sid]');
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    drag = { id: row.dataset.sid, row, handle, pointerId: e.pointerId, startY: e.clientY, active: false, targetId: null, before: false };
+    try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    haptic(8);
+  });
+  grid.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      if (Math.abs(e.clientY - drag.startY) < 6) return;
+      drag.active = true;
+      drag.row.classList.add('dragging');
+      document.body.classList.add('pe-dragging');
+    }
+    e.preventDefault();
+    clearMarks();
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const targetRow = under && under.closest ? under.closest('.song-item[data-sid]') : null;
+    if (!targetRow || targetRow === drag.row || !grid.contains(targetRow)) { drag.targetId = null; return; }
+    const rect = targetRow.getBoundingClientRect();
+    drag.before = e.clientY < rect.top + rect.height / 2;
+    targetRow.classList.add(drag.before ? 'pe-drop-before' : 'pe-drop-after');
+    drag.targetId = targetRow.dataset.sid;
+  }, { passive: false });
+  grid.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pointerId) finish(false); });
+  grid.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pointerId) finish(true); });
+  grid.addEventListener('lostpointercapture', e => { if (drag && e.pointerId === drag.pointerId) finish(true); });
+})();
 function createPlaylist(name) {
   if (!name || !name.trim()) return;
   const pl = { id: _genId(), name: name.trim(), songs: [] };
@@ -8088,8 +8504,29 @@ function createPlaylistFromSettings() {
 function renamePlaylist(pid) {
   const pl = playlists.find(p => p.id === pid);
   if (!pl) return;
-  const name = prompt('Rename playlist:', pl.name);
-  if (name && name.trim()) { pl.name = name.trim(); savePlaylists(); if (currentPlaylistId === pid) openPlaylist(pid); else openPlaylists(); }
+  _renamePlaylistId = pid;
+  const input = document.getElementById('playlistRenameInput');
+  if (input) input.value = pl.name;
+  openModal('playlistRenameModal');
+  setTimeout(() => {
+    const modal = document.getElementById('playlistRenameModal');
+    if (modal && modal.classList.contains('open') && input) { input.focus(); input.select(); }
+  }, 50);
+}
+function savePlaylistRename() {
+  const pl = playlists.find(p => p.id === _renamePlaylistId);
+  const input = document.getElementById('playlistRenameInput');
+  const name = input ? input.value.trim() : '';
+  if (!pl) { closeModal('playlistRenameModal'); _renamePlaylistId = null; return; }
+  if (!name) { if (input) input.focus(); return; }
+  if (name === pl.name) { closeModal('playlistRenameModal'); _renamePlaylistId = null; return; }
+  pl.name = name;
+  savePlaylists();
+  const pid = pl.id;
+  closeModal('playlistRenameModal');
+  _renamePlaylistId = null;
+  if (currentView === 'list' && currentListKind === 'playlist' && currentPlaylistId === pid) renderPlaylistScreen(pid);
+  else if (currentView === 'list' && currentListKind === 'playlists') openPlaylists();
 }
 function deletePlaylist(pid) {
   const pl = playlists.find(p => p.id === pid);
@@ -8103,6 +8540,9 @@ function deletePlaylist(pid) {
     openPlaylists();
   };
 }
+function refreshOpenPlaylist(pid) {
+  if (currentView === 'list' && currentListKind === 'playlist' && currentPlaylistId === pid) renderPlaylistScreen(pid);
+}
 function addSongToPlaylist(songId, pid) {
   const pl = playlists.find(p => p.id === pid);
   if (!pl) return;
@@ -8110,6 +8550,7 @@ function addSongToPlaylist(songId, pid) {
   if (idx === -1) { pl.songs.push(songId);  }
   else { pl.songs.splice(idx, 1);  }
   savePlaylists();
+  refreshOpenPlaylist(pl.id);
 }
 function openPlaylistChooser(songId) {
   const el = document.getElementById('playlistModalBody');
@@ -8826,7 +9267,12 @@ const CLICK_ACTIONS = {
   confirmDeleteGroup: el => confirmDeleteGroup(el.dataset.id),
   confirmDeleteBook: el => confirmDeleteBook(el.dataset.id),
   renamePlaylist: el => renamePlaylist(el.dataset.id),
+  savePlaylistRename: () => savePlaylistRename(),
   deletePlaylist: el => deletePlaylist(el.dataset.id),
+  togglePlaylistEdit: () => togglePlaylistEdit(),
+  playlistMoveUp: el => movePlaylistSong(el.dataset.sid, -1),
+  playlistMoveDown: el => movePlaylistSong(el.dataset.sid, 1),
+  playlistRemoveSong: el => removePlaylistSong(el.dataset.sid),
   toggleSongbook: el => toggleSongbook(el.dataset.id),
   shareGalleryImage: el => shareGalleryImage(Number(el.dataset.id)),
   removeGalleryImage: el => removeGalleryImage(Number(el.dataset.id)),
@@ -8851,6 +9297,7 @@ const ENTER_ACTIONS = {
   adminAddAdmin: () => adminAddAdmin(),
   adminSetOtherPassword: () => adminSetOtherPassword(),
   createPlaylistFromSettings: () => createPlaylistFromSettings(),
+  savePlaylistRename: () => savePlaylistRename(),
 };
 function delegatedTarget(event, attr) {
   const target = event.target;
