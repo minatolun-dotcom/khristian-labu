@@ -159,8 +159,15 @@ try {
     }
     if (path === '/api/admin/users') {
       if (sessionEmail !== 'minatolun@gmail.com') return json({ error: 'only the main admin can manage admins' }, 403);
-      newAdmins.push(body());
-      return json({ created: true, id: 'u4', login: body().username ? '@' + body().username : body().email }, 201);
+      const b = body();
+      newAdmins.push(b);
+      if (b.email === 'existing@example.com') {
+        return json({ created: false, promoted: true, alreadyAdmin: false, id: 'u5', login: b.email });
+      }
+      if (b.email === 'already@example.com') {
+        return json({ created: false, promoted: false, alreadyAdmin: true, id: 'u6', login: b.email });
+      }
+      return json({ created: true, passwordless: !b.password, id: 'u4', login: b.username ? '@' + b.username : b.email }, 201);
     }
     if (path === '/api/admin/me') return isAdmin
       ? json({
@@ -387,6 +394,39 @@ try {
     newAdmins.length === 1 && newAdmins[0].username === 'secondadmin'
       && newAdmins[0].email === '' && newAdmins[0].name === 'Second Admin', JSON.stringify(newAdmins));
   check('add admin popup closes after creating', !(await page.locator('#adminAddAdminModal').evaluate(el => el.classList.contains('open'))));
+
+  // Password is optional: an email-only admin signs in with Google.
+  await page.click('[data-action="openAdminAddAdminModal"]');
+  await page.waitForSelector('#adminAddAdminModal.open');
+  await page.fill('#adminAddEmail', 'google.admin@example.com');
+  await page.click('#adminCreateAdminBtn');
+  await page.waitForFunction(() =>
+    document.getElementById('adminAccountMsg')?.textContent.includes('google.admin@example.com'), null, { timeout: 10000 });
+  check('owner can add an admin by email with no password',
+    newAdmins.length === 2 && newAdmins[1].email === 'google.admin@example.com'
+      && newAdmins[1].password === '' && newAdmins[1].username === '', JSON.stringify(newAdmins[1]));
+
+  // An email that already has an account is promoted instead of duplicated.
+  await page.click('[data-action="openAdminAddAdminModal"]');
+  await page.waitForSelector('#adminAddAdminModal.open');
+  await page.fill('#adminAddEmail', 'existing@example.com');
+  await page.click('#adminCreateAdminBtn');
+  await page.waitForFunction(() =>
+    document.getElementById('adminAccountMsg')?.textContent.includes('Admin access granted to existing@example.com'), null, { timeout: 10000 });
+  check('adding an existing account by email reports that admin access was granted',
+    newAdmins.length === 3 && newAdmins[2].email === 'existing@example.com');
+
+  // A username with no email and no password cannot work through Google.
+  await page.click('[data-action="openAdminAddAdminModal"]');
+  await page.waitForSelector('#adminAddAdminModal.open');
+  await page.fill('#adminAddUsername', 'noemailadmin');
+  await page.click('#adminCreateAdminBtn');
+  await page.waitForFunction(() =>
+    document.getElementById('adminAddErr')?.textContent.includes('Enter an email to use Google sign-in, or set a password'), null, { timeout: 5000 });
+  check('add admin requires an email when no password is set',
+    newAdmins.length === 3
+      && (await page.locator('#adminAddAdminModal').evaluate(el => el.classList.contains('open'))));
+  await page.click('#adminAddAdminModal .modal-close');
 
   // Owner can see every admin, reset a password and remove an account.
   check('owner sees the Manage admins control',

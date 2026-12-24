@@ -973,17 +973,64 @@ async function handleCreateAdmin(request) {
   }
   if (!username && !emailInput) throw new HttpError(400, 'a username or email is required');
   const password = String(body.password || '');
-  if (password.length < 12 || password.length > 128) {
+  const hasPassword = password.length > 0;
+  if (hasPassword && (password.length < 12 || password.length > 128)) {
     throw new HttpError(400, 'password must be 12-128 characters');
+  }
+  // A passwordless admin signs in with Google, so a real email is required.
+  if (!hasPassword && !emailInput) {
+    throw new HttpError(400, 'an email is required when no password is set');
   }
   const email = emailInput || usernameEmail(username);
   const name = truncate(body.name || username || email.split('@')[0] || 'Admin', 120) || 'Admin';
 
-  const existing = await env.DB.prepare(
-    "SELECT id FROM user WHERE lower(email) = ? OR (? <> '' AND lower(username) = ?) LIMIT 1",
-  ).bind(email, username, username.toLowerCase()).first();
-  if (existing) {
+  const existingByEmail = await env.DB.prepare(
+    'SELECT id, name, email, role, username FROM user WHERE lower(email) = ? LIMIT 1',
+  ).bind(email).first();
+  const usernameOwner = username
+    ? await env.DB.prepare(
+      'SELECT id FROM user WHERE lower(username) = ? LIMIT 1',
+    ).bind(username.toLowerCase()).first()
+    : null;
+
+  // Giving an existing account admin rights (for example a Google user who
+  // already signed in once) keeps the same person and sync snapshot.
+  if (existingByEmail && emailInput) {
+    if (usernameOwner && usernameOwner.id !== existingByEmail.id) {
+      throw new HttpError(409, 'that username is already taken');
+    }
+    const wasAdmin = isAdmin(existingByEmail);
+    const nextUsername = username || existingByEmail.username || null;
+    await env.DB.prepare(
+      "UPDATE user SET role = 'admin', emailVerified = 1, username = ?, updatedAt = ? WHERE id = ?",
+    ).bind(nextUsername, nowMs(), existingByEmail.id).run();
+    if (hasPassword) {
+      await auth.api.setUserPassword({
+        body: { userId: existingByEmail.id, newPassword: password },
+        headers: request.headers,
+      });
+    }
+    return json({
+      created: false,
+      promoted: !wasAdmin,
+      alreadyAdmin: wasAdmin,
+      id: existingByEmail.id,
+      login: displayLogin({ email: existingByEmail.email, username: nextUsername }),
+    });
+  }
+
+  if (existingByEmail) {
     throw new HttpError(409, username ? 'that username or email is already taken' : 'an account with that email already exists');
+  }
+  if (usernameOwner) throw new HttpError(409, 'that username is already taken');
+
+  if (!hasPassword) {
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO user (id, name, email, emailVerified, image, createdAt, updatedAt, role, banned, banReason, banExpires, username) VALUES (?, ?, ?, 1, NULL, ?, ?, 'admin', NULL, NULL, NULL, ?)",
+    ).bind(id, name, email, now, now, username || null).run();
+    return json({ created: true, passwordless: true, id, login: displayLogin({ email, username }) }, 201);
   }
 
   await auth.api.signUpEmail({ body: { email, password, name } });

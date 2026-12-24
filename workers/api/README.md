@@ -59,6 +59,13 @@ admin. Only `minatolun@gmail.com` can create more through `/api/admin/users`;
 those accounts are also stored with `role = 'admin'`, so no redeploy is needed.
 Other admins receive `403` from that endpoint.
 
+An admin can be added by email with no password. That account signs in with
+Google using the same email, and Better Auth links the Google login to the
+existing user. If the email already belongs to an account (for example a
+normal Google user), that account is promoted to admin instead of creating a
+duplicate. One person keeps one account and one sync snapshot. The owner can
+still add extra password login later from Manage admins.
+
 Deploy and secrets:
 
 ```sh
@@ -120,7 +127,7 @@ npm run health:api
 | GET | `/api/published-edits[?since=seq]` | public; array ordered by `seq` |
 | POST | `/api/proposals` | public, D1 rate-limited (20/min/IP), deduplicated |
 | GET | `/api/admin/me` | admin cookie |
-| POST | `/api/admin/users` | owner only; create another admin `{name?, email, password}` |
+| POST | `/api/admin/users` | owner only; add an admin `{name?, username?, email?, password?}`. Password is optional; email is required when password is blank. An existing email is promoted to admin. `201` created, `200` promoted/already admin |
 | GET | `/api/admin/proposals[?status=pending\|approved\|rejected\|all&song=id&limit=n]` | admin; default is the pending queue (array, so older clients keep working) |
 | GET | `/api/admin/proposals/counts` | admin; `{pending, approved, rejected}` |
 | GET | `/api/admin/proposals/:id` | admin; one submission with its patch, fingerprint and decision |

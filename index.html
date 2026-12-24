@@ -52,15 +52,14 @@
           <span>Laa Zonna</span>
         </button>
       </div>
-      <div class="ns-tools" role="group" aria-label="Shortcuts">
-        <button type="button" class="ns-tool" data-action="openFavsThenClose" title="Favourites" aria-label="Favourites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
-        <button type="button" class="ns-tool" data-action="openHistoryThenClose" title="History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></button>
-        <button type="button" class="ns-tool" data-action="openPlaylistsThenClose" title="Playlist" aria-label="Playlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
-        <button type="button" class="ns-tool" data-action="openSettingsThenClose" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-        <button type="button" class="ns-tool ns-theme-toggle" id="nsThemeToggle" data-action="toggleSiteTheme" title="Switch to light mode" aria-label="Switch to light mode">
-          <svg class="ns-theme-ic icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-          <svg class="ns-theme-ic icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
+      <div class="ns-tools" role="group" aria-label="Account">
+        <div class="header-account is-hidden" id="headerAccount">
+          <button type="button" class="ns-tool header-account-btn" id="headerAccountBtn" data-action="toggleHeaderAccount" aria-haspopup="menu" aria-expanded="false" aria-controls="headerAccountMenu" title="Account" aria-label="Account">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
+            <span class="header-account-dot" id="headerAccountDot" aria-hidden="true"></span>
+          </button>
+          <div class="header-account-menu" id="headerAccountMenu" role="menu" aria-label="Account" aria-hidden="true"></div>
+        </div>
       </div>
       <button class="menu-btn" id="menuBtn" data-action="toggleSidebar" title="Menu">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -664,7 +663,7 @@ Second verse line 2"></textarea>
     </section>
 
     <section class="settings-group">
-      <div class="settings-label">Backup &amp; sync</div>
+      <div class="settings-label">Backup</div>
       <div class="glass-card settings-list settings-list-tight">
         <button class="settings-row" data-action="backupData">
           <span class="sr-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
@@ -805,15 +804,15 @@ Second verse line 2"></textarea>
     </div>
     <div class="modal-body">
       <div class="form-group"><label for="adminAddName">Name (optional)</label><input type="text" id="adminAddName" autocomplete="name" maxlength="120" placeholder="Admin"></div>
-      <div class="form-group"><label for="adminAddUsername">Username</label><input type="text" id="adminAddUsername" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. mary_hymn"></div>
-      <div class="form-group"><label for="adminAddEmail">Email (optional)</label><input type="email" id="adminAddEmail" autocomplete="off" placeholder="new-admin@example.com"><span class="admin-field-note">Give a username, an email, or both. Sign-in accepts either.</span></div>
-      <div class="form-group"><label for="adminAddPass">Password</label><input type="password" id="adminAddPass" autocomplete="new-password" minlength="12" maxlength="128"></div>
-      <div class="form-group"><label for="adminAddConfirm">Confirm password</label><input type="password" id="adminAddConfirm" autocomplete="new-password" minlength="12" maxlength="128" data-enter-action="adminAddAdmin"></div>
+      <div class="form-group"><label for="adminAddUsername">Username (optional)</label><input type="text" id="adminAddUsername" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. mary_hymn"></div>
+      <div class="form-group"><label for="adminAddEmail">Email (for Google sign-in)</label><input type="email" id="adminAddEmail" autocomplete="off" placeholder="new-admin@example.com"><span class="admin-field-note">If this email already has an account, that account becomes an admin. A password is optional — leave it blank for Google sign-in only.</span></div>
+      <div class="form-group"><label for="adminAddPass">Password (optional)</label><input type="password" id="adminAddPass" autocomplete="new-password" minlength="12" maxlength="128"></div>
+      <div class="form-group"><label for="adminAddConfirm">Confirm password (optional)</label><input type="password" id="adminAddConfirm" autocomplete="new-password" minlength="12" maxlength="128" data-enter-action="adminAddAdmin"></div>
       <div id="adminAddErr" class="cloud-err" role="alert"></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" type="button" data-action="closeModal" data-modal="adminAddAdminModal">Cancel</button>
-      <button class="btn btn-primary" id="adminCreateAdminBtn" type="button" data-action="adminAddAdmin">Create admin</button>
+      <button class="btn btn-primary" id="adminCreateAdminBtn" type="button" data-action="adminAddAdmin">Add admin</button>
     </div>
   </div>
 </div>

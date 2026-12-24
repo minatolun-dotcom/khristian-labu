@@ -172,14 +172,14 @@ try {
   await page2.goto(BASE_URL + '?account=1', { waitUntil: 'domcontentloaded' });
   await page2.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
   await page2.waitForSelector('#settingsView.active', { timeout: 10000 });
-  await page2.waitForSelector('.account-avatar', { timeout: 10000 });
+  await page2.waitForSelector('#accountCardBody .account-avatar', { timeout: 10000 });
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '3'
-    && document.querySelector('.account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
 
   const afterLink = await page2.evaluate(() => ({
     url: location.href,
-    name: document.querySelector('.account-copy .admin-account-email')?.textContent || '',
-    email: document.querySelector('.account-email')?.textContent || '',
+    name: document.querySelector('#accountCardBody .account-copy .admin-account-email')?.textContent || '',
+    email: document.querySelector('#accountCardBody .account-email')?.textContent || '',
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     playlists: JSON.parse(localStorage.getItem('labu_playlists') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -190,7 +190,7 @@ try {
     searchHistory: JSON.parse(localStorage.getItem('labu_search_history') || '[]'),
     version: localStorage.getItem('labu_account_version'),
     dirty: localStorage.getItem('labu_account_dirty'),
-    status: document.querySelector('.account-sync-status')?.textContent || '',
+    status: document.querySelector('#accountCardBody .account-sync-status')?.textContent || '',
   }));
   check('return URL clears the account parameter', !afterLink.url.includes('account=1'), afterLink.url);
   check('signed-in card shows Google name and email', afterLink.name === 'Ada Test' && afterLink.email === 'ada@example.com',
@@ -210,7 +210,7 @@ try {
   // 3. Local change pushes after debounce ------------------------------------
   await page2.locator('#themeDark').click();
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '4'
-    && document.querySelector('.account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const push = syncPosts[syncPosts.length - 1];
   check('local theme change pushes with the next base version', syncPosts.length === 2
     && push.baseVersion === 3 && push.data.theme === 'dark', JSON.stringify({ n: syncPosts.length, base: push && push.baseVersion, theme: push && push.data.theme }));
@@ -225,9 +225,9 @@ try {
   };
   syncRow = { version: 5, data: remoteV5, updatedAt: Date.now() + 1000 };
   const getsBefore = syncGets.length;
-  await page2.locator('[data-action="accountSyncNow"]').click();
+  await page2.locator('#accountCardBody [data-action="accountSyncNow"]').click();
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '5'
-    && document.querySelector('.account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterPull = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -248,7 +248,7 @@ try {
   };
   await page2.evaluate(() => accountSyncNow());
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '6'
-    && document.querySelector('.account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterConflict = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'), accent: localStorage.getItem('labu-accent'),
@@ -267,7 +267,7 @@ try {
   };
   await page2.evaluate(() => accountSyncNow());
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '8'
-    && document.querySelector('.account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterRetry = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -288,7 +288,7 @@ try {
   });
   check('account section is hidden with the native body class', nativeHidden === 'none', nativeHidden);
 
-  await page2.locator('.account-signout-btn').click();
+  await page2.locator('#accountCardBody .account-signout-btn').click();
   await page2.waitForSelector('#accountGoogleBtn:not([disabled])', { timeout: 10000 });
   const afterSignOut = await page2.evaluate(() => ({
     user: localStorage.getItem('labu_account_user'),
@@ -319,6 +319,155 @@ try {
     off.hidden && off.bodyText === '', JSON.stringify(off));
   check('no account API calls are made when cloud is off', calls.length === callsBefore, calls.slice(callsBefore).join(', '));
   await page3.close();
+
+  // 9. Desktop header account icon and menu --------------------------------
+  const page4 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page4.on('pageerror', e => errors.push(e.message));
+  await installMock(page4);
+  await page4.addInitScript(() => { try { localStorage.setItem('labu-theme', 'dark'); } catch (e) {} });
+  session = null;
+  syncRow = null;
+  await page4.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page4.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
+  await page4.waitForFunction(() => typeof accountLoading !== 'undefined' && accountLoading === false, null, { timeout: 10000 });
+  await page4.waitForSelector('#headerAccount:not(.is-hidden) #headerAccountBtn', { timeout: 10000 });
+  const headerSignedOut = await page4.evaluate(() => {
+    const btn = document.getElementById('headerAccountBtn');
+    const rect = btn.getBoundingClientRect();
+    return {
+      visible: rect.width > 0 && rect.height > 0,
+      dotShown: getComputedStyle(document.getElementById('headerAccountDot')).display !== 'none',
+      menuClosed: !document.getElementById('headerAccountMenu').classList.contains('open'),
+      toolCount: document.querySelectorAll('.ns-tools .ns-tool').length,
+    };
+  });
+  check('desktop header shows only the account icon when signed out',
+    headerSignedOut.visible && !headerSignedOut.dotShown && headerSignedOut.menuClosed
+      && headerSignedOut.toolCount === 1, JSON.stringify(headerSignedOut));
+  await page4.locator('#headerAccountBtn').click();
+  await page4.waitForSelector('#headerAccountMenu.open', { timeout: 5000 });
+  const signedOutMenu = await page4.evaluate(() => ({
+    text: document.getElementById('headerAccountMenu').innerText,
+    expanded: document.getElementById('headerAccountBtn').getAttribute('aria-expanded'),
+    hasGoogle: !!document.querySelector('#headerAccountMenu [data-action="headerAccountGoogleSignIn"]'),
+    hasFavs: !!document.querySelector('#headerAccountMenu [data-action="headerOpenFavs"]'),
+    hasHistory: !!document.querySelector('#headerAccountMenu [data-action="headerOpenHistory"]'),
+    hasPlaylists: !!document.querySelector('#headerAccountMenu [data-action="headerOpenPlaylists"]'),
+    hasSettings: !!document.querySelector('#headerAccountMenu [data-action="headerOpenSettings"]'),
+    hasTheme: !!document.querySelector('#headerAccountMenu [data-action="headerToggleTheme"]'),
+  }));
+  check('header signed-out menu has Google sign-in, account note and app shortcuts',
+    signedOutMenu.expanded === 'true' && signedOutMenu.hasGoogle && signedOutMenu.hasFavs
+      && signedOutMenu.hasHistory && signedOutMenu.hasPlaylists && signedOutMenu.hasSettings && signedOutMenu.hasTheme
+      && /Sign in with Google/.test(signedOutMenu.text)
+      && /New here\? Sign in with Google to create your account/.test(signedOutMenu.text)
+      && /Favourites/.test(signedOutMenu.text) && /History/.test(signedOutMenu.text)
+      && /Playlists/.test(signedOutMenu.text) && /Settings/.test(signedOutMenu.text)
+      && /Switch to light mode/.test(signedOutMenu.text),
+    JSON.stringify(signedOutMenu));
+  await page4.locator('#headerAccountMenu [data-action="headerToggleTheme"]').click();
+  await page4.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light'
+    && localStorage.getItem('labu-theme') === 'light'
+    && /Switch to dark mode/.test(document.getElementById('headerAccountMenu').innerText), null, { timeout: 10000 });
+  const afterMenuTheme = await page4.evaluate(() => ({
+    theme: document.documentElement.getAttribute('data-theme'),
+    stored: localStorage.getItem('labu-theme'),
+    menuOpen: document.getElementById('headerAccountMenu').classList.contains('open'),
+  }));
+  check('theme option in the header menu switches mode and updates its label',
+    afterMenuTheme.theme === 'light' && afterMenuTheme.stored === 'light' && afterMenuTheme.menuOpen,
+    JSON.stringify(afterMenuTheme));
+  const socialBeforeHeader = socialRequests.length;
+  await page4.locator('#headerAccountMenu [data-action="headerAccountGoogleSignIn"]').click();
+  await page4.waitForURL('https://accounts.google.com/mock-signin', { timeout: 10000 });
+  check('header Google sign-in posts the same social request with account return URL',
+    socialRequests.length === socialBeforeHeader + 1
+      && /\/\?account=1$/.test(socialRequests[socialRequests.length - 1].callbackURL || ''),
+    JSON.stringify(socialRequests[socialRequests.length - 1]));
+  await page4.close();
+
+  const page5 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page5.on('pageerror', e => errors.push(e.message));
+  await installMock(page5);
+  session = { id: 'u_google_1', name: 'Ada Test', email: 'ada@example.com' };
+  syncRow = { version: 9, data: { ...remoteBase, favorites: [firstId], theme: 'dark' }, updatedAt: Date.now() };
+  await page5.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page5.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
+  await page5.waitForFunction(() => document.getElementById('headerAccount')?.classList.contains('is-signed-in'), null, { timeout: 10000 });
+  const headerSignedIn = await page5.evaluate(() => ({
+    dotShown: getComputedStyle(document.getElementById('headerAccountDot')).display !== 'none',
+    title: document.getElementById('headerAccountBtn').getAttribute('title'),
+    mobileHidden: (() => { const r = document.getElementById('headerAccountBtn').getBoundingClientRect(); return r.width === 0; })(),
+  }));
+  check('desktop header account icon shows a status dot and account title when signed in',
+    !headerSignedIn.mobileHidden && headerSignedIn.dotShown && headerSignedIn.title === 'ada@example.com',
+    JSON.stringify(headerSignedIn));
+  await page5.locator('#headerAccountBtn').click();
+  await page5.waitForSelector('#headerAccountMenu.open', { timeout: 5000 });
+  await page5.waitForFunction(() => /Synced/.test(document.getElementById('headerAccountMenu').innerText), null, { timeout: 10000 });
+  const signedInMenu = await page5.evaluate(() => ({
+    text: document.getElementById('headerAccountMenu').innerText,
+    expanded: document.getElementById('headerAccountBtn').getAttribute('aria-expanded'),
+    hasSync: !!document.querySelector('#headerAccountMenu [data-action="headerAccountSyncNow"]'),
+    hasSignOut: !!document.querySelector('#headerAccountMenu [data-action="headerAccountSignOut"]'),
+    hasFavs: !!document.querySelector('#headerAccountMenu [data-action="headerOpenFavs"]'),
+    hasHistory: !!document.querySelector('#headerAccountMenu [data-action="headerOpenHistory"]'),
+    hasPlaylists: !!document.querySelector('#headerAccountMenu [data-action="headerOpenPlaylists"]'),
+    hasSettings: !!document.querySelector('#headerAccountMenu [data-action="headerOpenSettings"]'),
+    hasTheme: !!document.querySelector('#headerAccountMenu [data-action="headerToggleTheme"]'),
+  }));
+  check('header signed-in menu shows account, sync actions and app shortcuts',
+    signedInMenu.hasSync && signedInMenu.hasSignOut && signedInMenu.hasFavs && signedInMenu.hasHistory
+      && signedInMenu.hasPlaylists && signedInMenu.hasSettings && signedInMenu.hasTheme
+      && /Ada Test/.test(signedInMenu.text) && /ada@example\.com/.test(signedInMenu.text)
+      && /Synced/.test(signedInMenu.text) && /Sign out/.test(signedInMenu.text)
+      && /Favourites/.test(signedInMenu.text) && /History/.test(signedInMenu.text)
+      && /Playlists/.test(signedInMenu.text) && /Settings/.test(signedInMenu.text)
+      && /Switch to light mode/.test(signedInMenu.text),
+    JSON.stringify(signedInMenu));
+  await page5.locator('#headerAccountMenu [data-action="headerOpenSettings"]').click();
+  await page5.waitForSelector('#settingsView.active', { timeout: 10000 });
+  const afterHeaderSettings = await page5.evaluate(() => ({
+    menuClosed: !document.getElementById('headerAccountMenu').classList.contains('open'),
+    expanded: document.getElementById('headerAccountBtn').getAttribute('aria-expanded'),
+  }));
+  check('Settings in the header menu opens Settings and closes the menu',
+    afterHeaderSettings.menuClosed && afterHeaderSettings.expanded === 'false', JSON.stringify(afterHeaderSettings));
+  await page5.locator('#headerAccountBtn').click();
+  await page5.waitForSelector('#headerAccountMenu.open', { timeout: 5000 });
+  const signOutsBefore = signOutCalls;
+  await page5.locator('#headerAccountMenu [data-action="headerAccountSignOut"]').click();
+  await page5.waitForFunction(() => !document.getElementById('headerAccount').classList.contains('is-signed-in')
+    && !document.getElementById('headerAccountMenu').classList.contains('open'), null, { timeout: 10000 });
+  const afterHeaderSignOut = await page5.evaluate(() => ({
+    menuClosed: !document.getElementById('headerAccountMenu').classList.contains('open'),
+    signedOut: localStorage.getItem('labu_account_signed_out'),
+    favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
+  }));
+  check('Sign out in the header menu ends the session, closes the menu and keeps local data',
+    signOutCalls === signOutsBefore + 1 && afterHeaderSignOut.menuClosed
+      && afterHeaderSignOut.signedOut === '1' && afterHeaderSignOut.favs.includes(firstId),
+    JSON.stringify(afterHeaderSignOut));
+  const headerNativeHidden = await page5.evaluate(() => {
+    document.body.classList.add('app-native');
+    const display = getComputedStyle(document.getElementById('headerAccount')).display;
+    document.body.classList.remove('app-native');
+    return display;
+  });
+  check('header account is hidden with the native body class', headerNativeHidden === 'none', headerNativeHidden);
+  await page5.close();
+
+  const pageMobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await installMock(pageMobile);
+  await pageMobile.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await pageMobile.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
+  const headerMobile = await pageMobile.evaluate(() => {
+    const r = document.getElementById('headerAccountBtn').getBoundingClientRect();
+    return { width: r.width, height: r.height };
+  });
+  check('header account icon stays hidden on mobile widths', headerMobile.width === 0 && headerMobile.height === 0,
+    JSON.stringify(headerMobile));
+  await pageMobile.close();
 
   check('no page errors occurred', errors.length === 0, errors.join(' | '));
 } finally {

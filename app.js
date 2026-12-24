@@ -6506,7 +6506,7 @@ function _resolvedThemeLight(mode) {
   if (mode === 'system') return window.matchMedia('(prefers-color-scheme: light)').matches;
   return mode === 'light';
 }
-function setTheme(mode) {
+function setTheme(mode, originEl) {
   const doc = document.documentElement;
   const curLight = doc.getAttribute('data-theme') === 'light';
   const nextLight = _resolvedThemeLight(mode);
@@ -6516,15 +6516,16 @@ function setTheme(mode) {
     applyTheme();
     renderGroups();
     renderSidebarGroups();
+    renderHeaderAccount();
     accountMarkDirty();
   };
   if (reduce || curLight === nextLight || !document.body || typeof document.startViewTransition !== 'function') {
     commit();
     return;
   }
-  // A circle opens from the theme button and reveals the new palette over the
+  // A circle opens from the theme control and reveals the new palette over the
   // old page snapshot, so the screen is never blank during the switch.
-  const btn = document.getElementById('nsThemeToggle');
+  const btn = originEl || document.getElementById('nsThemeToggle') || document.getElementById('headerAccountBtn');
   if (btn) {
     const r = btn.getBoundingClientRect();
     doc.style.setProperty('--ns-vt-x', (r.left + r.width / 2) + 'px');
@@ -6949,17 +6950,21 @@ async function adminAddAdmin() {
   const err = document.getElementById('adminAddErr');
   const btn = document.getElementById('adminCreateAdminBtn');
   err.textContent = '';
-  if (!username && !email) { err.textContent = 'Enter a username or an email'; return; }
+  if (!username && !email) { err.textContent = 'Enter an email for Google sign-in or a username with a password'; return; }
   if (username && !/^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/.test(username)) {
     err.textContent = 'Username must be 3-32 characters: letters, numbers, dot, dash or underscore';
     return;
   }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter a valid email address'; return; }
-  if (pass.length < 12 || pass.length > 128) { err.textContent = 'Password must be 12-128 characters'; return; }
-  if (pass !== confirm) { err.textContent = 'Passwords do not match'; return; }
-  setCloudButtonBusy(btn, true, 'Creating…');
+  const hasPass = pass.length > 0 || confirm.length > 0;
+  if (!hasPass && !email) { err.textContent = 'Enter an email to use Google sign-in, or set a password'; return; }
+  if (hasPass) {
+    if (pass.length < 12 || pass.length > 128) { err.textContent = 'Password must be 12-128 characters'; return; }
+    if (pass !== confirm) { err.textContent = 'Passwords do not match'; return; }
+  }
+  setCloudButtonBusy(btn, true, 'Saving…');
   try {
-    const d = await cloudReq('/api/admin/users', { body: { name: name, username: username, email: email, password: pass } });
+    const d = await cloudReq('/api/admin/users', { body: { name: name, username: username, email: email, password: hasPass ? pass : '' } });
     document.getElementById('adminAddName').value = '';
     document.getElementById('adminAddUsername').value = '';
     document.getElementById('adminAddEmail').value = '';
@@ -6967,7 +6972,10 @@ async function adminAddAdmin() {
     document.getElementById('adminAddConfirm').value = '';
     setCloudButtonBusy(btn, false);
     closeModal('adminAddAdminModal');
-    showAdminAccountMsg('Admin account created for ' + ((d && d.login) || email || '@' + username) + '.');
+    const who = (d && d.login) || email || '@' + username;
+    if (d && d.alreadyAdmin) showAdminAccountMsg(who + ' is already an admin.');
+    else if (d && d.promoted) showAdminAccountMsg('Admin access granted to ' + who + '.');
+    else showAdminAccountMsg('Admin account created for ' + who + '.');
   } catch (e) {
     setCloudButtonBusy(btn, false);
     err.textContent = cloudErrorText(e);
@@ -8908,7 +8916,126 @@ function accountReturnUrl() {
   return url.toString();
 }
 
+const HEADER_SETTINGS_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const HEADER_RETRY_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><polyline points="3 21 3 16 8 16"/><polyline points="21 3 21 8 16 8"/></svg>';
+
+function headerAccountMenuOpen() {
+  const menu = document.getElementById('headerAccountMenu');
+  return !!(menu && menu.classList.contains('open'));
+}
+function closeHeaderAccountMenu() {
+  const menu = document.getElementById('headerAccountMenu');
+  const btn = document.getElementById('headerAccountBtn');
+  if (menu) { menu.classList.remove('open'); menu.setAttribute('aria-hidden', 'true'); }
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+function openHeaderAccountMenu() {
+  const wrap = document.getElementById('headerAccount');
+  const menu = document.getElementById('headerAccountMenu');
+  const btn = document.getElementById('headerAccountBtn');
+  if (!wrap || !menu || !btn || wrap.classList.contains('is-hidden')) return;
+  renderHeaderAccount();
+  menu.classList.add('open');
+  menu.setAttribute('aria-hidden', 'false');
+  btn.setAttribute('aria-expanded', 'true');
+}
+function toggleHeaderAccount() {
+  if (headerAccountMenuOpen()) closeHeaderAccountMenu();
+  else openHeaderAccountMenu();
+}
+const HEADER_FAVS_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+const HEADER_HISTORY_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+const HEADER_PLAYLIST_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+const HEADER_SUN_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+const HEADER_MOON_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+function headerToggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  setTheme(next, document.getElementById('headerAccountBtn'));
+}
+function headerShortcutsHTML() {
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  return '<div class="header-account-sep"></div>'
+    + '<button class="header-account-item" type="button" role="menuitem" data-action="headerOpenFavs">' + HEADER_FAVS_IC + '<span>Favourites</span></button>'
+    + '<button class="header-account-item" type="button" role="menuitem" data-action="headerOpenHistory">' + HEADER_HISTORY_IC + '<span>History</span></button>'
+    + '<button class="header-account-item" type="button" role="menuitem" data-action="headerOpenPlaylists">' + HEADER_PLAYLIST_IC + '<span>Playlists</span></button>'
+    + '<button class="header-account-item" type="button" role="menuitem" data-action="headerOpenSettings">' + HEADER_SETTINGS_IC + '<span>Settings</span></button>'
+    + '<button class="header-account-item" type="button" role="menuitem" data-action="headerToggleTheme">' + (isLight ? HEADER_MOON_IC : HEADER_SUN_IC) + '<span>' + (isLight ? 'Switch to dark mode' : 'Switch to light mode') + '</span></button>';
+}
+async function headerAccountGoogleSignIn() {
+  closeHeaderAccountMenu();
+  await accountGoogleSignIn();
+  if (accountError) { renderHeaderAccount(); openHeaderAccountMenu(); }
+}
+async function headerAccountSyncNow() {
+  await accountSyncNow();
+  renderHeaderAccount();
+}
+async function headerAccountSignOut() {
+  await accountSignOut();
+  closeHeaderAccountMenu();
+}
+function renderHeaderAccount() {
+  const wrap = document.getElementById('headerAccount');
+  if (!wrap) return;
+  if (isNativeApp()) {
+    wrap.classList.add('is-hidden');
+    closeHeaderAccountMenu();
+    return;
+  }
+  wrap.classList.remove('is-hidden');
+  const btn = document.getElementById('headerAccountBtn');
+  const menu = document.getElementById('headerAccountMenu');
+  const dot = document.getElementById('headerAccountDot');
+  if (!btn || !menu) return;
+  const wasOpen = headerAccountMenuOpen();
+  wrap.classList.toggle('is-signed-in', !!accountSignedIn);
+  const u = accountUser || {};
+  btn.setAttribute('aria-label', accountSignedIn ? 'Account: ' + (u.name || u.email || 'signed in') : 'Account');
+  btn.title = accountSignedIn ? (u.email || u.name || 'Account') : 'Account';
+  if (dot) dot.className = 'header-account-dot' + (accountSignedIn ? accountSyncDotClass() : '');
+  let html = '';
+  if (CLOUD_ON && accountLoading) {
+    html += '<div class="header-account-head"><span class="header-account-copy"><span class="header-account-name">Account</span>'
+      + '<span class="header-account-status"><span class="btn-spinner" aria-hidden="true"></span>Checking account…</span></span></div>';
+  } else if (accountSignedIn) {
+    html += '<div class="header-account-head"><span class="account-avatar" aria-hidden="true">' + esc(accountInitials(u)) + '</span>'
+      + '<span class="header-account-copy"><span class="header-account-name">' + esc(u.name || 'Google account') + '</span>'
+      + (u.email ? '<span class="header-account-email">' + esc(u.email) + '</span>' : '')
+      + '<span class="header-account-status"><span class="account-sync-dot' + accountSyncDotClass() + '" aria-hidden="true"></span>' + esc(accountSyncStatusText()) + '</span>'
+      + '</span></div>';
+    if (accountError) html += '<div class="header-account-error" role="alert">' + esc(accountError) + '</div>';
+    html += '<div class="header-account-sep"></div>'
+      + '<button class="header-account-item" type="button" role="menuitem" data-action="headerAccountSyncNow"' + (accountSyncState === 'syncing' ? ' disabled' : '') + '>' + ADMIN_SYNC + '<span>' + (accountSyncState === 'syncing' ? 'Syncing…' : 'Sync now') + '</span></button>'
+      + headerShortcutsHTML()
+      + '<div class="header-account-sep"></div>'
+      + '<button class="header-account-item header-account-item-danger" type="button" role="menuitem" data-action="headerAccountSignOut">' + ADMIN_SIGNOUT + '<span>Sign out</span></button>';
+  } else if (!CLOUD_ON || !accountGoogleEnabled) {
+    const unavailableNote = !CLOUD_ON
+      ? 'Account sign-in is not available.'
+      : (accountConfigError || 'Google sign-in is not available on this server yet.');
+    html += '<div class="header-account-head"><span class="header-account-copy"><span class="header-account-name">Account</span>'
+      + '<span class="header-account-email">Sync your songs on every device.</span></span></div>'
+      + '<p class="header-account-note">' + esc(unavailableNote) + '</p>';
+    if (CLOUD_ON && accountError) html += '<div class="header-account-error" role="alert">' + esc(accountError) + '</div>';
+    if (CLOUD_ON && (accountError || accountConfigError)) {
+      html += '<button class="header-account-item" type="button" role="menuitem" data-action="headerAccountRetry">' + HEADER_RETRY_IC + '<span>Try again</span></button>';
+    }
+    html += headerShortcutsHTML();
+  } else {
+    html += '<div class="header-account-head"><span class="header-account-copy"><span class="header-account-name">Account</span>'
+      + '<span class="header-account-email">Sync your songs on every device.</span></span></div>'
+      + '<button class="header-account-item header-account-item-primary" type="button" role="menuitem" data-action="headerAccountGoogleSignIn">' + ACCOUNT_GOOGLE_G + '<span>Sign in with Google</span></button>'
+      + (accountError ? '<div class="header-account-error" role="alert">' + esc(accountError) + '</div>' : '')
+      + '<p class="header-account-note">New here? Sign in with Google to create your account. Your favourites, playlists, history, theme and edits sync across devices.</p>'
+      + headerShortcutsHTML();
+  }
+  menu.innerHTML = html;
+  if (wasOpen) { menu.classList.add('open'); menu.setAttribute('aria-hidden', 'false'); btn.setAttribute('aria-expanded', 'true'); }
+  else { menu.classList.remove('open'); menu.setAttribute('aria-hidden', 'true'); btn.setAttribute('aria-expanded', 'false'); }
+}
+
 function renderAccountCard() {
+  renderHeaderAccount();
   const body = document.getElementById('accountCardBody');
   const section = document.getElementById('accountSection');
   if (!body || !section) return;
@@ -9257,7 +9384,7 @@ function accountMarkDirty() {
 async function initAccount() {
   const section = document.getElementById('accountSection');
   if (!section) return;
-  if (!CLOUD_ON || isNativeApp()) { section.classList.add('is-hidden'); return; }
+  if (!CLOUD_ON || isNativeApp()) { section.classList.add('is-hidden'); renderHeaderAccount(); return; }
   section.classList.remove('is-hidden');
   const url = new URL(location.href);
   accountReturnPending = url.searchParams.get('account') === '1';
@@ -9276,6 +9403,13 @@ async function initAccount() {
       if (!accountSignedIn || document.hidden || accountDirtyNow() || currentView === 'detail') return;
       if (Date.now() - accountLastSyncAt > 60000) syncAccount({ force: true });
     }, 60000);
+    document.addEventListener('click', e => {
+      const wrap = document.getElementById('headerAccount');
+      if (wrap && !wrap.contains(e.target)) closeHeaderAccountMenu();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeHeaderAccountMenu();
+    });
   }
   accountLoading = true;
   accountError = '';
@@ -9856,7 +9990,7 @@ const CLICK_ACTIONS = {
   ceNudgeKey: el => ceNudgeKey(Number(el.dataset.step)),
   transposeChordView: el => transposeChordView(Number(el.dataset.step)),
   setTheme: el => setTheme(el.dataset.theme),
-  toggleSiteTheme: () => setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'),
+  toggleSiteTheme: el => setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light', el),
   setWakeLock: () => setWakeLock(!_wakeOn),
   setHaptics: () => setHaptics(!_hapticsOn),
   tabGo: el => tabGo(el.dataset.tab),
@@ -9880,6 +10014,16 @@ const CLICK_ACTIONS = {
   accountSyncNow: () => accountSyncNow(),
   accountSignOut: () => accountSignOut(),
   accountRetry: () => accountRetry(),
+  toggleHeaderAccount: () => toggleHeaderAccount(),
+  headerAccountGoogleSignIn: () => headerAccountGoogleSignIn(),
+  headerAccountSyncNow: () => headerAccountSyncNow(),
+  headerAccountSignOut: () => headerAccountSignOut(),
+  headerOpenFavs: () => { closeHeaderAccountMenu(); openFavs(); },
+  headerOpenHistory: () => { closeHeaderAccountMenu(); openHistoryPage(); },
+  headerOpenPlaylists: () => { closeHeaderAccountMenu(); openPlaylists(); },
+  headerOpenSettings: () => { closeHeaderAccountMenu(); openSettings(); },
+  headerToggleTheme: () => headerToggleTheme(),
+  headerAccountRetry: () => accountRetry(),
   openChordShape: el => openChordShape(el),
   scrollToVerse: el => scrollToVerse(Number(el.dataset.index)),
   openSongNav: el => {

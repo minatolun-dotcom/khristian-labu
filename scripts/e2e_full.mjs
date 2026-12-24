@@ -99,14 +99,17 @@ async function openSearch(page) {
   await page.waitForSelector('#searchModal.open');
 }
 async function openSettings(page) {
-  const clicked = await clickFirstVisible(page, [
-    '.ns-tool[data-action="openSettingsThenClose"]',
-    '#tabBar .tab[data-tab="settings"]',
-    '#menuBtn',
-  ]);
-  if (!clicked) await page.evaluate(() => openSettings());
-  else if (await page.locator('#sidebarModal.open').count()) {
-    await page.locator('#sidebarModal').locator('text=Settings').click();
+  const tab = page.locator('#tabBar .tab[data-tab="settings"]').first();
+  if (await tab.count() && await tab.isVisible()) {
+    await tab.click();
+  } else if (await page.locator('#headerAccountBtn').isVisible().catch(() => false)) {
+    await page.locator('#headerAccountBtn').click();
+    await page.waitForSelector('#headerAccountMenu.open');
+    await page.locator('#headerAccountMenu [data-action="headerOpenSettings"]').click();
+  } else {
+    const clicked = await clickFirstVisible(page, ['#menuBtn']);
+    if (clicked) await page.locator('#sidebarModal').locator('text=Settings').click();
+    else await page.evaluate(() => openSettings());
   }
   await page.waitForSelector('#settingsView.active');
 }
@@ -765,8 +768,10 @@ await section('playlists', async () => {
   await page.waitForTimeout(300);
   await page.locator('#playlistModalBody').getByText('E2E List').waitFor();
   await page.locator('#playlistModal').locator('button:has-text("Done")').click();
-  // open the Playlist page from the desktop shortcut
-  await page.locator('.ns-tool[title="Playlist"]').click();
+  // open the Playlist page from the desktop profile menu
+  await page.locator('#headerAccountBtn').click();
+  await page.waitForSelector('#headerAccountMenu.open');
+  await page.locator('#headerAccountMenu [data-action="headerOpenPlaylists"]').click();
   await page.waitForSelector('#songGrid .song-item');
   ok('playlist page shows the playlist', (await page.textContent('#songGrid')).includes('E2E List'));
   await page.locator('#songGrid .song-item').first().click();
