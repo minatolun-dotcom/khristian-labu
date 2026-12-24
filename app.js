@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.94'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.95'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -8652,6 +8652,7 @@ function openSettings() {
   const push = currentView !== 'settings';
   showView('settings');
   window.scrollTo(0, 0);
+  settingsSongbooksOpen = false;
   updateSettingsUI();
   syncTabBar();
   if (push) navPush();
@@ -8667,20 +8668,37 @@ function updateSettingsUI() {
   if (hapticSwitch) hapticSwitch.setAttribute('aria-checked', _hapticsOn ? 'true' : 'false');
   renderSongbookPrefs();
 }
+let settingsSongbooksOpen = false;
+function applySettingsSongbooksOpen() {
+  const panel = document.getElementById('songbookPrefs');
+  const btn = document.querySelector('#settingsView [data-action="toggleSettingsSongbooks"]');
+  if (panel) panel.hidden = !settingsSongbooksOpen;
+  if (btn) btn.setAttribute('aria-expanded', settingsSongbooksOpen ? 'true' : 'false');
+}
+function toggleSettingsSongbooks() {
+  settingsSongbooksOpen = !settingsSongbooksOpen;
+  applySettingsSongbooksOpen();
+}
 function renderSongbookPrefs() {
   const host = document.getElementById('songbookPrefs');
   if (!host) return;
-  if (!GROUPS.length) { host.innerHTML = '<p class="settings-note settings-note-inline">Loading labu…</p>'; return; }
+  const countEl = document.getElementById('songbookCount');
+  if (!GROUPS.length) {
+    host.innerHTML = '<p class="settings-note settings-note-inline">Loading labu…</p>';
+    if (countEl) countEl.textContent = '';
+    applySettingsSongbooksOpen();
+    return;
+  }
+  const onCount = GROUPS.filter(g => !isGroupDisabled(g.id)).length;
+  if (countEl) countEl.textContent = onCount + ' of ' + GROUPS.length + ' on';
   host.innerHTML = GROUPS.map(g => {
     const on = !isGroupDisabled(g.id);
-    const total = (g.books || []).reduce((n, b) => n + bookCount(b), 0);
-    const icon = GROUP_SVGS[g.id] || SVG.book;
     return '<div class="settings-row sb-pref">' +
-      '<span class="sr-ic">' + icon + '</span>' +
-      '<span class="sr-label">' + esc(g.name) + '<span class="sb-pref-meta">' + total.toLocaleString() + ' songs</span></span>' +
+      '<span class="sr-label">' + esc(g.name) + '</span>' +
       '<button type="button" class="sb-switch" role="switch" aria-checked="' + on + '" aria-label="' + esc(g.name) + '" data-action="toggleSongbook" data-id="' + g.id + '"><span></span></button>' +
       '</div>';
   }).join('');
+  applySettingsSongbooksOpen();
 }
 function toggleSongbook(id) {
   const g = GROUPS.find(x => x.id === id);
@@ -9061,6 +9079,7 @@ function openHeaderAccountMenu() {
   const menu = document.getElementById('headerAccountMenu');
   const btn = document.getElementById('headerAccountBtn');
   if (!wrap || !menu || !btn || wrap.classList.contains('is-hidden')) return;
+  closeMobileAccountSheet();
   renderHeaderAccount();
   menu.classList.add('open');
   menu.setAttribute('aria-hidden', 'false');
@@ -9088,10 +9107,37 @@ function headerShortcutsHTML() {
     + '<button class="header-account-item" type="button" role="menuitem" data-action="headerOpenSettings">' + HEADER_SETTINGS_IC + '<span>Settings</span></button>'
     + '<button class="header-account-item" type="button" role="menuitem" data-action="headerToggleTheme">' + (isLight ? HEADER_MOON_IC : HEADER_SUN_IC) + '<span>' + (isLight ? 'Switch to dark mode' : 'Switch to light mode') + '</span></button>';
 }
-async function headerAccountGoogleSignIn() {
+let mobileAccountOpen = false;
+function closeMobileAccountSheet() {
+  if (!mobileAccountOpen) return;
+  mobileAccountOpen = false;
+  const sheet = document.getElementById('mobileAccountSheet');
+  if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
+  document.body.classList.remove('mobile-account-open');
+  document.querySelectorAll('.mobile-account-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+function openMobileAccountSheet() {
+  if (isNativeApp() || !CLOUD_ON) return;
   closeHeaderAccountMenu();
+  renderHeaderAccount();
+  const sheet = document.getElementById('mobileAccountSheet');
+  if (!sheet) return;
+  mobileAccountOpen = true;
+  sheet.classList.add('open');
+  sheet.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('mobile-account-open');
+  document.querySelectorAll('.mobile-account-btn').forEach(b => b.setAttribute('aria-expanded', 'true'));
+}
+function toggleMobileAccount() {
+  if (mobileAccountOpen) closeMobileAccountSheet();
+  else openMobileAccountSheet();
+}
+async function headerAccountGoogleSignIn() {
+  const mobile = mobileAccountOpen;
+  closeHeaderAccountMenu();
+  closeMobileAccountSheet();
   await accountGoogleSignIn();
-  if (accountError) { renderHeaderAccount(); openHeaderAccountMenu(); }
+  if (accountError) { renderHeaderAccount(); if (mobile) openMobileAccountSheet(); else openHeaderAccountMenu(); }
 }
 async function headerAccountSyncNow() {
   await accountSyncNow();
@@ -9100,26 +9146,10 @@ async function headerAccountSyncNow() {
 async function headerAccountSignOut() {
   await accountSignOut();
   closeHeaderAccountMenu();
+  closeMobileAccountSheet();
 }
-function renderHeaderAccount() {
-  const wrap = document.getElementById('headerAccount');
-  if (!wrap) return;
-  if (isNativeApp()) {
-    wrap.classList.add('is-hidden');
-    closeHeaderAccountMenu();
-    return;
-  }
-  wrap.classList.remove('is-hidden');
-  const btn = document.getElementById('headerAccountBtn');
-  const menu = document.getElementById('headerAccountMenu');
-  const dot = document.getElementById('headerAccountDot');
-  if (!btn || !menu) return;
-  const wasOpen = headerAccountMenuOpen();
-  wrap.classList.toggle('is-signed-in', !!accountSignedIn);
+function headerAccountHTML(withShortcuts) {
   const u = accountUser || {};
-  btn.setAttribute('aria-label', accountSignedIn ? 'Account: ' + (u.name || u.email || 'signed in') : 'Account');
-  btn.title = accountSignedIn ? (u.email || u.name || 'Account') : 'Account';
-  if (dot) dot.className = 'header-account-dot' + (accountSignedIn ? accountSyncDotClass() : '');
   let html = '';
   if (CLOUD_ON && accountLoading) {
     html += '<div class="header-account-head"><span class="header-account-copy"><span class="header-account-name">Account</span>'
@@ -9133,7 +9163,7 @@ function renderHeaderAccount() {
     if (accountError) html += '<div class="header-account-error" role="alert">' + esc(accountError) + '</div>';
     html += '<div class="header-account-sep"></div>'
       + '<button class="header-account-item" type="button" role="menuitem" data-action="headerAccountSyncNow"' + (accountSyncState === 'syncing' ? ' disabled' : '') + '>' + ADMIN_SYNC + '<span>' + (accountSyncState === 'syncing' ? 'Syncing…' : 'Sync now') + '</span></button>'
-      + headerShortcutsHTML()
+      + (withShortcuts ? headerShortcutsHTML() : '')
       + '<div class="header-account-sep"></div>'
       + '<button class="header-account-item header-account-item-danger" type="button" role="menuitem" data-action="headerAccountSignOut">' + ADMIN_SIGNOUT + '<span>Sign out</span></button>';
   } else if (!CLOUD_ON || !accountGoogleEnabled) {
@@ -9147,15 +9177,49 @@ function renderHeaderAccount() {
     if (CLOUD_ON && (accountError || accountConfigError)) {
       html += '<button class="header-account-item" type="button" role="menuitem" data-action="headerAccountRetry">' + HEADER_RETRY_IC + '<span>Try again</span></button>';
     }
-    html += headerShortcutsHTML();
+    if (withShortcuts) html += headerShortcutsHTML();
   } else {
     html += '<div class="header-account-head"><span class="header-account-copy"><span class="header-account-name">Account</span>'
       + '<span class="header-account-email">Sync your songs on every device.</span></span></div>'
       + '<button class="header-account-item header-account-item-primary" type="button" role="menuitem" data-action="headerAccountGoogleSignIn">' + ACCOUNT_GOOGLE_G + '<span>Sign in with Google</span></button>'
       + (accountError ? '<div class="header-account-error" role="alert">' + esc(accountError) + '</div>' : '')
-      + headerShortcutsHTML();
+      + (withShortcuts ? headerShortcutsHTML() : '');
   }
-  menu.innerHTML = html;
+  return html;
+}
+function renderHeaderAccount() {
+  const wrap = document.getElementById('headerAccount');
+  const mobileMenu = document.getElementById('mobileAccountMenu');
+  const mobileBtns = document.querySelectorAll('.mobile-account-btn');
+  const u = accountUser || {};
+  const mobileAvailable = !isNativeApp() && CLOUD_ON;
+  mobileBtns.forEach(b => {
+    b.classList.toggle('is-hidden', !mobileAvailable);
+    b.classList.toggle('is-signed-in', !!accountSignedIn);
+    b.setAttribute('aria-label', accountSignedIn ? 'Account: ' + (u.name || u.email || 'signed in') : 'Account');
+    b.title = accountSignedIn ? (u.email || u.name || 'Account') : 'Account';
+    const av = b.querySelector('.mobile-account-avatar');
+    if (av) av.textContent = accountSignedIn ? accountInitials(u) : '';
+  });
+  if (mobileMenu) mobileMenu.innerHTML = headerAccountHTML(false);
+  if (!wrap) return;
+  if (isNativeApp()) {
+    wrap.classList.add('is-hidden');
+    closeHeaderAccountMenu();
+    closeMobileAccountSheet();
+    return;
+  }
+  wrap.classList.remove('is-hidden');
+  const btn = document.getElementById('headerAccountBtn');
+  const menu = document.getElementById('headerAccountMenu');
+  const dot = document.getElementById('headerAccountDot');
+  if (!btn || !menu) return;
+  const wasOpen = headerAccountMenuOpen();
+  wrap.classList.toggle('is-signed-in', !!accountSignedIn);
+  btn.setAttribute('aria-label', accountSignedIn ? 'Account: ' + (u.name || u.email || 'signed in') : 'Account');
+  btn.title = accountSignedIn ? (u.email || u.name || 'Account') : 'Account';
+  if (dot) dot.className = 'header-account-dot' + (accountSignedIn ? accountSyncDotClass() : '');
+  menu.innerHTML = headerAccountHTML(true);
   if (wasOpen) { menu.classList.add('open'); menu.setAttribute('aria-hidden', 'false'); btn.setAttribute('aria-expanded', 'true'); }
   else { menu.classList.remove('open'); menu.setAttribute('aria-hidden', 'true'); btn.setAttribute('aria-expanded', 'false'); }
 }
@@ -9536,7 +9600,7 @@ async function initAccount() {
       if (wrap && !wrap.contains(e.target)) closeHeaderAccountMenu();
     });
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeHeaderAccountMenu();
+      if (e.key === 'Escape') { closeHeaderAccountMenu(); closeMobileAccountSheet(); }
     });
   }
   accountLoading = true;
@@ -10143,13 +10207,15 @@ const CLICK_ACTIONS = {
   accountSignOut: () => accountSignOut(),
   accountRetry: () => accountRetry(),
   toggleHeaderAccount: () => toggleHeaderAccount(),
+  toggleMobileAccount: () => toggleMobileAccount(),
+  closeMobileAccount: () => closeMobileAccountSheet(),
   headerAccountGoogleSignIn: () => headerAccountGoogleSignIn(),
   headerAccountSyncNow: () => headerAccountSyncNow(),
   headerAccountSignOut: () => headerAccountSignOut(),
-  headerOpenFavs: () => { closeHeaderAccountMenu(); openFavs(); },
-  headerOpenHistory: () => { closeHeaderAccountMenu(); openHistoryPage(); },
-  headerOpenPlaylists: () => { closeHeaderAccountMenu(); openPlaylists(); },
-  headerOpenSettings: () => { closeHeaderAccountMenu(); openSettings(); },
+  headerOpenFavs: () => { closeHeaderAccountMenu(); closeMobileAccountSheet(); openFavs(); },
+  headerOpenHistory: () => { closeHeaderAccountMenu(); closeMobileAccountSheet(); openHistoryPage(); },
+  headerOpenPlaylists: () => { closeHeaderAccountMenu(); closeMobileAccountSheet(); openPlaylists(); },
+  headerOpenSettings: () => { closeHeaderAccountMenu(); closeMobileAccountSheet(); openSettings(); },
   headerToggleTheme: () => headerToggleTheme(),
   headerAccountRetry: () => accountRetry(),
   openChordShape: el => openChordShape(el),
@@ -10175,6 +10241,7 @@ const CLICK_ACTIONS = {
   playlistMoveDown: el => movePlaylistSong(el.dataset.sid, 1),
   playlistRemoveSong: el => removePlaylistSong(el.dataset.sid),
   toggleSongbook: el => toggleSongbook(el.dataset.id),
+  toggleSettingsSongbooks: () => toggleSettingsSongbooks(),
   shareGalleryImage: el => shareGalleryImage(Number(el.dataset.id)),
   removeGalleryImage: el => removeGalleryImage(Number(el.dataset.id)),
   toggleKebab: (el, event) => toggleKebab(event, el),

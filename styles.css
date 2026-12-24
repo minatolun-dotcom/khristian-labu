@@ -3394,6 +3394,7 @@ body[data-view="review"] nav{display:none;}
     font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:34px;line-height:1.04;letter-spacing:-.01em;color:var(--text);
   }
   body:not(.native-app) #settingsView .settings-group{margin-top:14px;}
+  body:not(.native-app) #settingsView #accountSection{display:none!important;}
   body:not(.native-app) #settingsView .settings-label{
     padding:0;margin:16px 0 6px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;
     font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text3);
@@ -3430,6 +3431,9 @@ body[data-view="review"] nav{display:none;}
     font-family:'Literata',Georgia,serif;font-size:16px;font-weight:400;color:var(--text);background:none;
   }
   body:not(.native-app) #settingsView .settings-row:hover{background:none;border-color:var(--border);}
+  body:not(.native-app) #settingsView #songbookPrefs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;align-items:start;}
+  body:not(.native-app) #settingsView #songbookPrefs .sb-pref{padding:9px 0;gap:8px;min-width:0;}
+  body:not(.native-app) #settingsView #songbookPrefs .sb-pref .sr-label{font-size:14.5px;line-height:1.25;overflow-wrap:anywhere;}
   body:not(.native-app) #settingsView .sr-chev{width:15px;height:15px;color:var(--text3);}
   body:not(.native-app) #settingsView .sb-pref-meta{font-size:12.5px;color:var(--text3);margin-top:2px;}
   body:not(.native-app) #settingsView .settings-playlist-create{padding:8px 0;gap:6px;}
@@ -3526,4 +3530,151 @@ body.pe-dragging{user-select:none;-webkit-user-select:none;}
 }
 @media (min-width:769px){
   body:not(.native-app) #listView #songGrid .song-item .pe-controls{grid-column:1/-1;justify-content:flex-end;margin-top:0;}
+}
+
+/* ── QUIET MOBILE ACCOUNT ENTRY ──────────────────────────────────────── */
+.mobile-account-btn{display:none;}
+.mobile-account-sheet{display:none;}
+@media (max-width:768px){
+  body:not(.native-app) #homeView.home-root .home-brand{position:relative;}
+  body:not(.native-app) .mobile-account-btn{
+    position:absolute;top:calc(10px + var(--sat,0px));right:12px;z-index:30;
+    display:inline-grid;place-items:center;width:38px;height:38px;padding:0;margin:0;
+    border:0;border-radius:50%;background:none;color:var(--text3);
+    opacity:.72;cursor:pointer;-webkit-tap-highlight-color:transparent;
+    transition:opacity .15s,color .15s,transform .12s;
+  }
+  body:not(.native-app) .mobile-account-btn.is-hidden{display:none!important;}
+  body:not(.native-app) .mobile-account-btn svg{width:21px;height:21px;}
+  body:not(.native-app) .mobile-account-btn:active{opacity:1;color:var(--text);transform:scale(.94);}
+  body:not(.native-app) .mobile-account-btn:focus-visible{outline:2px solid var(--text);outline-offset:1px;opacity:1;}
+  .mobile-account-avatar{display:none;}
+  body:not(.native-app) .mobile-account-btn.is-signed-in svg{display:none;}
+  body:not(.native-app) .mobile-account-btn.is-signed-in .mobile-account-avatar{
+    display:grid;place-items:center;width:27px;height:27px;border-radius:50%;
+    border:1px solid var(--border);background:var(--surface);color:var(--text2);
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10.5px;font-weight:700;
+    letter-spacing:.04em;line-height:1;text-transform:uppercase;
+  }
+  body:not(.native-app) .mobile-account-sheet{
+    position:fixed;inset:0;z-index:400;display:block;visibility:hidden;pointer-events:none;
+  }
+  body:not(.native-app) .mobile-account-sheet.open{visibility:visible;pointer-events:auto;}
+  body.mobile-account-open{overflow:hidden!important;}
+  .mobile-account-backdrop{
+    position:absolute;inset:0;background:rgba(0,0,0,.42);opacity:0;
+    transition:opacity .2s ease;pointer-events:auto;
+  }
+  .mobile-account-sheet.open .mobile-account-backdrop{opacity:1;}
+  .mobile-account-panel{
+    position:absolute;left:0;right:0;bottom:0;max-height:74dvh;overflow-y:auto;
+    padding:24px 10px calc(14px + var(--sab,0px));
+    background:var(--bg2);border-top:1px solid var(--border);border-radius:18px 18px 0 0;
+    box-shadow:0 -12px 36px rgba(0,0,0,.28);transform:translateY(102%);
+    transition:transform .24s cubic-bezier(.22,1,.36,1);pointer-events:auto;overscroll-behavior:contain;
+  }
+  .mobile-account-sheet.open .mobile-account-panel{transform:none;}
+  .mobile-account-grip{
+    position:absolute;top:8px;left:50%;width:34px;height:4px;margin-left:-17px;
+    border-radius:99px;background:var(--border);pointer-events:none;
+  }
+  .mobile-account-close{
+    position:absolute;top:10px;right:10px;display:grid;place-items:center;
+    width:34px;height:34px;padding:0;border:0;border-radius:50%;background:none;
+    color:var(--text3);cursor:pointer;-webkit-tap-highlight-color:transparent;
+  }
+  .mobile-account-close svg{width:16px;height:16px;}
+  .mobile-account-close:active{color:var(--text);}
+  .mobile-account-menu{padding-top:6px;}
+  .mobile-account-menu .header-account-item{padding:11px 10px;}
+  .mobile-account-menu .header-account-head{padding:6px 8px 10px;}
+}
+@media (prefers-reduced-motion:reduce){
+  .mobile-account-btn,.mobile-account-backdrop,.mobile-account-panel{transition:none!important;}
+}
+
+/* ── SETTINGS: QUICK CONTROLS FIRST ─────────────────────────────────── */
+.quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.q-tile{display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0;min-height:86px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--card);}
+.q-label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;line-height:1.25;color:var(--text3);}
+.q-val{flex:none;font-family:'Literata',Georgia,serif;font-size:11.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--text3);}
+.q-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.q-meta{font-family:'Literata',Georgia,serif;font-size:11.5px;line-height:1.3;color:var(--text3);}
+.q-tile .seg{width:100%;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--surface);box-shadow:none;}
+.q-tile .seg-pill{top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / var(--seg-n,3));border-radius:999px;}
+.q-tile .seg-btn{font-family:'Literata',Georgia,serif;font-size:10.5px;font-weight:400;line-height:1.1;padding:7px 2px;color:var(--text3);}
+.q-tile .seg-btn svg{display:none;}
+.q-tile .seg-btn.active{color:var(--band-ink);}
+.q-tile .reader-size-range{height:20px;margin:-4px 0 0;}
+.settings-songbooks-toggle .sb-count{flex:none;font-family:'Literata',Georgia,serif;font-size:12.5px;color:var(--text3);white-space:nowrap;}
+.settings-songbooks-toggle .sr-chev{transition:transform .2s var(--ease-out);}
+.settings-songbooks-toggle[aria-expanded="true"] .sr-chev{transform:rotate(90deg);}
+.settings-songbooks-toggle:hover .sr-chev{transform:none;}
+.settings-songbooks-toggle[aria-expanded="true"]:hover .sr-chev{transform:rotate(90deg);}
+.settings-songbooks-panel{display:flex;flex-direction:column;}
+#songbookPrefs[hidden]{display:none!important;}
+@media (max-width:768px){
+  body:not(.native-app) #settingsView .quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+  body:not(.native-app) #settingsView .q-tile{min-height:86px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--card);gap:10px;}
+  body:not(.native-app) #settingsView .q-tile .seg-btn{font-size:10.5px;padding:7px 2px;}
+  body:not(.native-app) #settingsView .q-tile .reader-size-range{height:20px;margin:-4px 0 0;}
+}
+@media (min-width:769px){
+  body:not(.native-app) #settingsView .settings-quick-page{columns:auto;display:block;max-width:1120px;margin:0 auto;padding:1.8rem 2.4rem 2rem;}
+  body:not(.native-app) #settingsView .settings-quick-page::before{
+    content:'Settings';display:block;margin:0 0 4px;
+    font-family:'EB Garamond',Georgia,serif;font-weight:400;font-size:34px;line-height:1.04;letter-spacing:-.01em;color:var(--text);
+  }
+  body:not(.native-app) #settingsView .settings-label{
+    padding:0;margin:20px 0 7px;font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;
+    font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text3);
+  }
+  body:not(.native-app) #settingsView .settings-quick-group{margin:0;}
+  body:not(.native-app) #settingsView .settings-quick-group .settings-label{margin-top:10px;}
+  body:not(.native-app) #settingsView .quick-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+  body:not(.native-app) #settingsView .q-tile{min-height:108px;padding:14px 15px 13px;border:1px solid var(--border);border-radius:14px;background:var(--card);gap:12px;}
+  body:not(.native-app) #settingsView .q-tile .seg-btn{font-size:12px;padding:7px 4px;}
+  body:not(.native-app) #settingsView .q-tile .reader-size-range{height:20px;margin:-6px 0 0;}
+  body:not(.native-app) #settingsView .settings-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:44px;align-items:start;}
+  body:not(.native-app) #settingsView .settings-col{min-width:0;}
+  body:not(.native-app) #settingsView .settings-cols .settings-group{margin:20px 0 0;}
+  body:not(.native-app) #settingsView .settings-cols .settings-col:first-child > .settings-group:first-child{margin-top:18px;}
+  body:not(.native-app) #settingsView .glass-card{background:none;border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;padding:0;}
+  body:not(.native-app) #settingsView .settings-panel{padding:0;gap:0;}
+  body:not(.native-app) #settingsView .settings-control{padding:12px 0;border-bottom:1px solid var(--border);gap:8px;}
+  body:not(.native-app) #settingsView .sc-head{gap:0;font-family:'Literata',Georgia,serif;font-size:16px;font-weight:400;color:var(--text);}
+  body:not(.native-app) #settingsView .sc-head > .accent-name{margin-left:auto;font-size:13.5px;font-weight:400;color:var(--text3);}
+  body:not(.native-app) #settingsView .sc-ic,
+  body:not(.native-app) #settingsView .sr-ic{display:none;}
+  body:not(.native-app) #settingsView .font-dd-btn{
+    padding:9px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);box-shadow:none;
+    font-family:'Literata',Georgia,serif;font-size:14.5px;font-weight:400;color:var(--text);
+  }
+  body:not(.native-app) #settingsView .accent-row{gap:9px;padding:8px 0 2px;}
+  body:not(.native-app) #settingsView .accent-swatch{width:22px;height:22px;}
+  body:not(.native-app) #settingsView .sb-switch{width:32px;height:19px;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);}
+  body:not(.native-app) #settingsView .sb-switch span{left:2px;top:2px;width:13px;height:13px;border-radius:999px;background:var(--text3);}
+  body:not(.native-app) #settingsView .sb-switch[aria-checked="true"]{background:var(--band);border-color:var(--band);}
+  body:not(.native-app) #settingsView .sb-switch[aria-checked="true"] span{transform:translateX(13px);background:var(--band-ink);}
+  body:not(.native-app) #settingsView .settings-list{padding:0;gap:0;}
+  body:not(.native-app) #settingsView .settings-row{
+    padding:12px 0;min-height:0;border:0;border-bottom:1px solid var(--border);border-radius:0;gap:10px;
+    font-family:'Literata',Georgia,serif;font-size:16px;font-weight:400;color:var(--text);background:none;
+  }
+  body:not(.native-app) #settingsView .settings-row:hover{background:none;border-color:var(--border);}
+  body:not(.native-app) #settingsView #songbookPrefs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start;padding:0;}
+  body:not(.native-app) #settingsView #songbookPrefs .sb-pref{padding:9px 0;gap:8px;min-width:0;}
+  body:not(.native-app) #settingsView #songbookPrefs .sb-pref .sr-label{font-size:14.5px;line-height:1.25;overflow-wrap:anywhere;}
+  body:not(.native-app) #settingsView .sr-chev{width:15px;height:15px;color:var(--text3);}
+  body:not(.native-app) #settingsView .settings-playlist-create{padding:8px 0;gap:6px;}
+  body:not(.native-app) #settingsView .settings-playlist-create input{
+    height:38px;padding:0 13px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
+    font-family:'Literata',Georgia,serif;font-size:15px;color:var(--text);
+  }
+  body:not(.native-app) #settingsView .settings-create-btn{
+    height:38px;padding:0 13px;border:1px solid var(--band);border-radius:999px;background:var(--band);color:var(--band-ink);
+    font-family:'Archivo Narrow','Arial Narrow',Arial,sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  }
+  body:not(.native-app) #settingsView .settings-note{font-size:12.5px;color:var(--text3);padding:8px 0 0;}
+  body:not(.native-app) #settingsView .settings-version{padding:14px 0 0;text-align:left;font-size:12.5px;color:var(--text3);}
 }

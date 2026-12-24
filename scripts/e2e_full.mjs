@@ -1065,7 +1065,7 @@ await section('settings & backup', async () => {
   await openSettings(page);
   const ver = (await page.textContent('#appVersion')).trim();
   ok('version shown in settings (' + ver + ')', ver.length > 0);
-  ok('backup/restore buttons present', (await page.locator('#settingsView').getByText('Backup data').count()) > 0 && (await page.locator('#settingsView').getByText('Restore from backup').count()) > 0);
+  ok('backup/restore buttons removed from settings', (await page.locator('#settingsView').getByText('Backup data').count()) === 0 && (await page.locator('#settingsView').getByText('Restore from backup').count()) === 0 && (await page.locator('#settingsView').getByText('Reset Local Edits').count()) === 0);
   // The key button must play a minor third for a key written "Am".
   const keyTone = await page.evaluate(() => ({
     am: parseKeyTone('Am'), amin: parseKeyTone('Amin'), aMinor: parseKeyTone('A minor'),
