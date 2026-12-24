@@ -2043,7 +2043,7 @@ body:not(.native-app) .header-account-btn[aria-expanded="true"]{color:var(--text
 .header-account-item:disabled{opacity:.55;cursor:default;}
 .header-account-item-primary{margin:2px 0 4px;justify-content:center;background:var(--band-deep);border-color:var(--band-deep);color:var(--band-ink);font-weight:600;}
 .header-account-item-primary:hover,.header-account-item-primary:focus-visible{background:var(--band-bright);border-color:var(--band-bright);color:var(--band-ink);}
-.header-account-item-primary .account-google-g{width:17px;height:17px;}
+.header-account-item-primary .account-google-g{width:17px;height:17px;color:var(--band-ink);}
 .header-account-item-danger{color:var(--red-ink);}
 .header-account-item-danger svg{color:var(--red-ink);}
 .header-account-item-danger:hover,.header-account-item-danger:focus-visible{background:var(--surface);border-color:var(--rule);}
