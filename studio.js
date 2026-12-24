@@ -106,6 +106,7 @@
       songId: String(raw.songId || ''),
       title: String(raw.title || (slides[0] && slides[0].title) || 'Untitled'),
       bookLabel: String(raw.bookLabel || ''),
+      number: raw.number != null ? String(raw.number) : '',
       slides: slides,
     };
   }
@@ -455,6 +456,13 @@
     return slide && slide.songUid ? slide.songUid : null;
   }
 
+  function songNumberOf(song) {
+    if (!song) return '';
+    if (song.number != null && String(song.number).trim() !== '') return String(song.number).trim();
+    const entry = typeof SONG_BY_ID !== 'undefined' && song.songId ? SONG_BY_ID[song.songId] : null;
+    return entry && entry.song && entry.song.number != null ? String(entry.song.number).trim() : '';
+  }
+
   function renderEventsPanel() {
     if (!el.eventsPanel) return;
     if (editingEventId && !store.events.some(function (e) { return e.id === editingEventId; })) editingEventId = null;
@@ -492,11 +500,12 @@
           const selectedSong = ev.id === event.id && song.uid === activeSongUid;
           const playing = !!liveSongUid && song.uid === liveSongUid;
           const count = song.slides.length;
+          const num = songNumberOf(song);
           return '<div class="st-song-row' + (selectedSong ? ' active' : '') + (playing ? ' is-live' : '') + '" data-st-song-row="' + esc(song.uid) + '">'
             + '<button type="button" class="st-song-main" data-st-act="select-song" data-event="' + esc(ev.id) + '" data-song="' + esc(song.uid) + '" title="Show this song\'s slides">'
-            + '<span class="st-song-num">' + (i + 1) + '</span>'
+            + '<span class="st-song-num' + (num ? ' is-song-no' : '') + '">' + esc(num || String(i + 1)) + '</span>'
             + '<span class="st-song-copy"><span class="st-song-title">' + esc(song.title) + '</span>'
-            + '<span class="st-song-meta">' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span></span>'
+            + '<span class="st-song-meta">' + count + ' slide' + (count === 1 ? '' : 's') + (song.bookLabel ? ' · ' + esc(song.bookLabel) : '') + '</span></span>'
             + '</button>'
             + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-event="' + esc(ev.id) + '" data-song="' + esc(song.uid) + '" aria-label="Remove ' + esc(song.title) + ' from the event" title="Remove song">' + IC.trash + '</button>'
             + '</div>';
@@ -701,7 +710,7 @@
       const added = target.songs.some(function (x) { return x.songId === s.id; });
       return '<div class="st-result">'
         + '<div class="st-result-copy"><span class="st-result-title">' + esc(s.title || 'Untitled') + '</span>'
-        + '<span class="st-result-meta">' + esc(book) + (s.number ? ' · No. ' + esc(s.number) : '') + (added ? ' · In event' : '') + '</span></div>'
+        + '<span class="st-result-meta">' + (s.number ? 'No. ' + esc(s.number) + ' · ' : '') + esc(book) + (added ? ' · In event' : '') + '</span></div>'
         + '<button type="button" class="st-add-btn" data-st-act="add-song" data-song-id="' + esc(s.id) + '" data-event="' + esc(target.id) + '"' + (added ? ' disabled' : '') + '>' + (added ? 'Added' : '+ Add') + '</button>'
         + '</div>';
     }).join('');
@@ -727,6 +736,7 @@
       songId: song.id,
       title: song.title || 'Untitled',
       bookLabel: bookLabel,
+      number: song.number != null ? String(song.number) : '',
       slides: slides,
     };
     if (target.id !== event.id) {
@@ -794,12 +804,13 @@
     if (!song) { song = event.songs[0]; activeSongUid = song.uid; }
     const si = findSongIndex(song.uid);
     const count = song.slides.length;
+    const num = songNumberOf(song);
     const offset = flatIndexFor(song.uid, 0);
     let html = '<section class="st-song-sec" data-st-sec="' + esc(song.uid) + '">'
       + '<header class="st-song-head">'
       + '<div class="st-song-head-copy"><span class="st-song-head-num">' + (si + 1) + '</span><div class="st-song-head-text">'
       + '<h3>' + esc(song.title) + '</h3>'
-      + '<span>' + esc(song.bookLabel || '') + (song.bookLabel ? ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + '</span>'
+      + '<span>' + (num ? 'No. ' + esc(num) + ' · ' : '') + count + ' slide' + (count === 1 ? '' : 's') + (song.bookLabel ? ' · ' + esc(song.bookLabel) : '') + '</span>'
       + '</div></div>'
       + '<div class="st-song-head-acts">'
       + '<button type="button" class="st-ico-btn" data-st-act="song-up" data-song="' + esc(song.uid) + '" aria-label="Move song up" title="Move song up"' + (si === 0 ? ' disabled' : '') + '>↑</button>'
