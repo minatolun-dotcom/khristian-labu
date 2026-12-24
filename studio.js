@@ -49,6 +49,7 @@
   let bus = null;
   let resizeTimer = null;
   let drag = null;
+  let songDrag = null;
   let suppressClickUntil = 0;
   let clipboardSlide = null;
   const el = {};
@@ -401,12 +402,19 @@
     });
 
     root.addEventListener('pointerdown', onThumbPointerDown);
+    root.addEventListener('pointerdown', onSongPointerDown);
     window.addEventListener('pointermove', onThumbPointerMove);
     window.addEventListener('pointerup', onThumbPointerUp);
     window.addEventListener('pointercancel', onThumbPointerCancel);
     window.addEventListener('touchmove', onThumbTouchMove, { passive: false });
+    window.addEventListener('pointermove', onSongPointerMove);
+    window.addEventListener('pointerup', onSongPointerUp);
+    window.addEventListener('pointercancel', onSongPointerCancel);
+    window.addEventListener('touchmove', onSongTouchMove, { passive: false });
     root.addEventListener('contextmenu', function (e) {
-      if (e.target && e.target.closest && e.target.closest('.st-thumb') && drag) e.preventDefault();
+      if (!e.target || !e.target.closest) return;
+      if (e.target.closest('.st-thumb') && drag) e.preventDefault();
+      if (e.target.closest('.st-song-row') && songDrag) e.preventDefault();
     });
 
     el.eventName.addEventListener('input', function () {
@@ -1144,6 +1152,20 @@
     renderAll();
   }
 
+  function moveSongTo(eventId, songUid, to) {
+    const ev = store.events.find(function (e) { return e.id === eventId; });
+    if (!ev) return;
+    const from = ev.songs.findIndex(function (s) { return s.uid === songUid; });
+    if (from < 0) return;
+    to = Math.max(0, Math.min(ev.songs.length - 1, to));
+    if (to === from) return;
+    const item = ev.songs.splice(from, 1)[0];
+    ev.songs.splice(to, 0, item);
+    saveEvent();
+    if (ev.id === event.id) syncLiveDeck();
+    renderAll();
+  }
+
   function removeSong(songUid, eventId) {
     const ev = (eventId && store.events.find(function (e) { return e.id === eventId; })) || event;
     const i = ev.songs.findIndex(function (s) { return s.uid === songUid; });
@@ -1368,6 +1390,169 @@
     endThumbDrag(false);
   }
 
+  // ─── Drag to reorder songs in an event ───
+  function onSongPointerDown(e) {
+    if (drag || songDrag) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const t = e.target;
+    if (!t || !t.closest || !el.eventsPanel || !el.eventsPanel.contains(t)) return;
+    if (t.closest('.st-ico-btn')) return;
+    const row = t.closest('.st-song-row');
+    if (!row) return;
+    const evEl = row.closest('.st-ev');
+    if (!evEl || !evEl.dataset.stEv) return;
+    const ev = store.events.find(function (x) { return x.id === evEl.dataset.stEv; });
+    const songUid = row.dataset.stSongRow;
+    if (!ev || !songUid) return;
+    const fromIdx = ev.songs.findIndex(function (s) { return s.uid === songUid; });
+    if (fromIdx < 0) return;
+    const rect = row.getBoundingClientRect();
+    const touch = e.pointerType !== 'mouse';
+    songDrag = {
+      pointerId: e.pointerId, eventId: ev.id, songUid: songUid, fromIdx: fromIdx,
+      row: row, list: row.parentNode, startX: e.clientX, startY: e.clientY,
+      lastX: e.clientX, lastY: e.clientY,
+      offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top,
+      width: rect.width, height: rect.height,
+      active: false, touch: touch, holdTimer: null, ghost: null, target: null,
+    };
+    // On touch and pen, press and hold a song row to drag it. A quick swipe scrolls the list.
+    if (touch) {
+      songDrag.holdTimer = setTimeout(function () {
+        if (!songDrag || songDrag.active || !songDrag.touch) return;
+        songDrag.holdTimer = null;
+        beginSongDrag({ clientX: songDrag.lastX, clientY: songDrag.lastY });
+      }, 320);
+    }
+  }
+
+  function clearSongDropIndicator() {
+    const d = songDrag;
+    if (!d || !d.list) return;
+    d.list.querySelectorAll('.drop-before, .drop-after').forEach(function (b) {
+      b.classList.remove('drop-before', 'drop-after');
+    });
+  }
+
+  function beginSongDrag(e) {
+    const d = songDrag;
+    if (!d) return;
+    d.active = true;
+    suppressClickUntil = Date.now() + 400;
+    document.body.classList.add('st-dragging');
+    const ghost = d.row.cloneNode(true);
+    ghost.classList.remove('active', 'is-live', 'is-dragging');
+    ghost.classList.add('st-drag-ghost');
+    ghost.removeAttribute('data-st-song-row');
+    ghost.querySelectorAll('[data-st-act]').forEach(function (b) {
+      b.removeAttribute('data-st-act');
+      b.setAttribute('tabindex', '-1');
+    });
+    ghost.style.width = d.width + 'px';
+    ghost.style.height = d.height + 'px';
+    ghost.style.left = (e.clientX - d.offsetX) + 'px';
+    ghost.style.top = (e.clientY - d.offsetY) + 'px';
+    document.body.appendChild(ghost);
+    d.ghost = ghost;
+    // The source row stays in the list as a dimmed placeholder, so the other
+    // rows never move under the pointer while dragging.
+    d.row.classList.add('is-dragging');
+    updateSongDropTarget(e.clientY);
+  }
+
+  // Target is the insertion index among the other rows (0..count).
+  function updateSongDropTarget(y) {
+    const d = songDrag;
+    if (!d || !d.list) return;
+    const others = Array.prototype.slice.call(d.list.querySelectorAll('.st-song-row:not(.is-dragging)'));
+    if (!others.length) { clearSongDropIndicator(); d.target = 0; return; }
+    let target = others.length;
+    for (let i = 0; i < others.length; i++) {
+      const r = others[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) { target = i; break; }
+    }
+    if (target === d.target && d.list.querySelector('.drop-before, .drop-after')) return;
+    clearSongDropIndicator();
+    d.target = target;
+    if (target < others.length) others[target].classList.add('drop-before');
+    else others[others.length - 1].classList.add('drop-after');
+  }
+
+  function autoScrollSongList(y) {
+    if (!el.eventsPanel) return;
+    const r = el.eventsPanel.getBoundingClientRect();
+    if (y < r.top + 40) el.eventsPanel.scrollTop -= 12;
+    else if (y > r.bottom - 40) el.eventsPanel.scrollTop += 12;
+  }
+
+  function moveSongDrag(x, y) {
+    const d = songDrag;
+    if (!d || !d.active || !d.ghost) return;
+    d.ghost.style.left = (x - d.offsetX) + 'px';
+    d.ghost.style.top = (y - d.offsetY) + 'px';
+    autoScrollSongList(y);
+    updateSongDropTarget(y);
+  }
+
+  function onSongPointerMove(e) {
+    if (!songDrag || e.pointerId !== songDrag.pointerId) return;
+    songDrag.lastX = e.clientX;
+    songDrag.lastY = e.clientY;
+    if (!songDrag.active) {
+      const dx = e.clientX - songDrag.startX;
+      const dy = e.clientY - songDrag.startY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (songDrag.touch) {
+        // Moved before the hold finished: this is a scroll, not a drag.
+        if (dist > 8) {
+          clearTimeout(songDrag.holdTimer);
+          songDrag = null;
+        }
+        return;
+      }
+      if (dist < 6) return;
+      beginSongDrag(e);
+    }
+    if (!songDrag || !songDrag.active) return;
+    if (e.cancelable) e.preventDefault();
+    moveSongDrag(e.clientX, e.clientY);
+  }
+
+  function onSongTouchMove(e) {
+    const d = songDrag;
+    if (!d || !d.active) return;
+    if (e.cancelable) e.preventDefault();
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    d.lastX = t.clientX;
+    d.lastY = t.clientY;
+    moveSongDrag(t.clientX, t.clientY);
+  }
+
+  function endSongDrag(commit) {
+    const d = songDrag;
+    if (!d) return;
+    if (d.holdTimer) clearTimeout(d.holdTimer);
+    songDrag = null;
+    document.body.classList.remove('st-dragging');
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    if (d.row) d.row.classList.remove('is-dragging');
+    clearSongDropIndicator();
+    if (d.active) suppressClickUntil = Date.now() + 300;
+    if (commit && d.active && typeof d.target === 'number' && d.target !== d.fromIdx) {
+      moveSongTo(d.eventId, d.songUid, d.target);
+    }
+  }
+
+  function onSongPointerUp(e) {
+    if (!songDrag || e.pointerId !== songDrag.pointerId) return;
+    endSongDrag(true);
+  }
+  function onSongPointerCancel(e) {
+    if (!songDrag || e.pointerId !== songDrag.pointerId) return;
+    endSongDrag(false);
+  }
+
   // ─── Copy / paste a slide (works across songs in the event) ───
   function copySelectedSlide() {
     if (!selected) ensureSelection();
@@ -1406,7 +1591,7 @@
   }
 
   function onStudioClipKey(e) {
-    if (document.body.dataset.view !== 'studio' || !built || drag) return;
+    if (document.body.dataset.view !== 'studio' || !built || drag || songDrag) return;
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     const key = String(e.key || '').toLowerCase();
     if (key !== 'c' && key !== 'v') return;
@@ -1667,7 +1852,7 @@
   // Keyboard shortcuts while Studio is presenting. The presentation engine skips
   // its own key handler when Studio is the host, so Studio handles them here.
   function onStudioKey(e) {
-    if (document.body.dataset.view !== 'studio' || !isOurLive() || drag) return;
+    if (document.body.dataset.view !== 'studio' || !isOurLive() || drag || songDrag) return;
     if (e.defaultPrevented) return;
     const t = e.target;
     const tag = t && t.tagName;
