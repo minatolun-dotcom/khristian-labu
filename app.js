@@ -5307,6 +5307,9 @@ function openSlideshow(song) {
   if (!song || !window.LabuPresent) return;
   const key = songBookKey(song) || currentCat;
   const bookLabel = song.catName || (key ? bookName(key) : '');
+  if (!isNativeApp() && window.LabuStudio && typeof window.LabuStudio.presentSong === 'function') {
+    if (window.LabuStudio.presentSong(song, bookLabel)) return;
+  }
   window.LabuPresent.start(song, bookLabel);
 }
 function openSlideshowDownload(song) {

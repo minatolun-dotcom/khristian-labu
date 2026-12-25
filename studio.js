@@ -28,6 +28,8 @@
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
+    redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>',
   };
 
   const esc = Core.esc;
@@ -49,6 +51,8 @@
   let downloadOpen = false;
   let downloading = false;
   let downloadCtx = null;
+  let deferredStudioRender = false;
+  let studioRenderTimer = null;
   let built = false;
   let bus = null;
   let resizeTimer = null;
@@ -56,6 +60,9 @@
   let songDrag = null;
   let suppressClickUntil = 0;
   let clipboardSlide = null;
+  let undoStack = [];
+  let redoStack = [];
+  const MAX_UNDO = 40;
   const el = {};
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -153,6 +160,94 @@
   function saveEvent() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
     if (typeof window.accountMarkDirty === 'function') window.accountMarkDirty();
+  }
+
+  // ─── Undo / redo for slide changes ───
+  function updateUndoButtons() {
+    if (!el.undoBtn) return;
+    el.undoBtn.disabled = !undoStack.length;
+    el.redoBtn.disabled = !redoStack.length;
+    const u = undoStack[undoStack.length - 1];
+    const r = redoStack[redoStack.length - 1];
+    el.undoBtn.title = u ? 'Undo ' + u.label + ' (Ctrl+Z)' : 'Nothing to undo';
+    el.redoBtn.title = r ? 'Redo ' + r.label + ' (Ctrl+Y)' : 'Nothing to redo';
+  }
+  function clearHistory() {
+    undoStack = [];
+    redoStack = [];
+    updateUndoButtons();
+  }
+  function slideSnapshot(label) {
+    return {
+      eventId: event.id,
+      songs: clone(event.songs),
+      selected: selected ? { songUid: selected.songUid, idx: selected.idx } : null,
+      activeSongUid: activeSongUid,
+      label: label || 'slide change',
+    };
+  }
+  function pushUndo(label) {
+    if (!event) return;
+    undoStack.push(slideSnapshot(label));
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack = [];
+    updateUndoButtons();
+  }
+  function restoreSnapshot(snap) {
+    if (!snap) return false;
+    const ev = store.events.find(function (e) { return e.id === snap.eventId; });
+    if (!ev) return false;
+    if (ev.id !== event.id) {
+      store.activeId = ev.id;
+      event = ev;
+      expandedEvents.add(ev.id);
+    }
+    event.songs = clone(snap.songs);
+    activeSongUid = snap.activeSongUid && event.songs.some(function (s) { return s.uid === snap.activeSongUid; })
+      ? snap.activeSongUid
+      : (event.songs[0] ? event.songs[0].uid : null);
+    selected = snap.selected ? { songUid: snap.selected.songUid, idx: snap.selected.idx } : null;
+    ensureSelection();
+    saveEvent();
+    syncLiveDeck();
+    renderAll();
+    return true;
+  }
+  function focusSelectedThumb() {
+    if (selected) focusDragHandle(selected.songUid, selected.idx);
+  }
+  function undoSlideChange() {
+    if (editor || settingsOpen || downloadOpen) return;
+    if (!undoStack.length) { showToast('Nothing to undo'); return; }
+    const snap = undoStack.pop();
+    const current = slideSnapshot(snap.label);
+    if (!restoreSnapshot(snap)) {
+      undoStack.push(snap);
+      updateUndoButtons();
+      showToast('Could not undo.');
+      return;
+    }
+    redoStack.push(current);
+    updateUndoButtons();
+    showToast('Undo: ' + snap.label);
+    focusSelectedThumb();
+  }
+  function redoSlideChange() {
+    if (editor || settingsOpen || downloadOpen) return;
+    if (!redoStack.length) { showToast('Nothing to redo'); return; }
+    const snap = redoStack.pop();
+    const current = slideSnapshot(snap.label);
+    if (!restoreSnapshot(snap)) {
+      redoStack.push(snap);
+      updateUndoButtons();
+      showToast('Could not redo.');
+      return;
+    }
+    undoStack.push(current);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    updateUndoButtons();
+    showToast('Redo: ' + snap.label);
+    focusSelectedThumb();
   }
 
   function findSong(songUid) {
@@ -280,7 +375,12 @@
       +         '</div>'
       +       '</section>'
       +       '<section class="st-slides-wrap" aria-label="All slides">'
-      +         '<div class="st-sec-head"><h2>Slides</h2></div>'
+      +         '<div class="st-sec-head"><h2>Slides</h2>'
+      +           '<div class="st-sec-actions">'
+      +             '<button type="button" class="st-ico-btn" id="stUndoBtn" data-st-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>' + IC.undo + '</button>'
+      +             '<button type="button" class="st-ico-btn" id="stRedoBtn" data-st-act="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled>' + IC.redo + '</button>'
+      +           '</div>'
+      +         '</div>'
       +         '<div id="stSlideSections"></div>'
       +       '</section>'
       +     '</main>'
@@ -359,6 +459,8 @@
     el.edLines = document.getElementById('stEdLines');
     el.edDelete = document.getElementById('stEdDelete');
     el.edHeading = document.getElementById('stEdHeading');
+    el.undoBtn = document.getElementById('stUndoBtn');
+    el.redoBtn = document.getElementById('stRedoBtn');
 
     el.settingsHost.innerHTML = Core.settingsHTML(settings);
     Core.bindSettings(el.settingsHost, {
@@ -393,8 +495,19 @@
         e.preventDefault();
         const songUid = focusedSlide.dataset.song;
         const idx = Number(focusedSlide.dataset.idx);
-        const to = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? idx - 1 : idx + 1;
-        moveSlideTo(songUid, idx, to);
+        // Alt + arrow reorders the slide. Plain arrows move the selection.
+        if (e.altKey) {
+          const to = idx + ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1);
+          moveSlideTo(songUid, idx, to);
+          focusDragHandle(songUid, to);
+          return;
+        }
+        const song = findSong(songUid);
+        if (!song) return;
+        const step = slideArrowStep(focusedSlide, e.key);
+        const to = idx + step;
+        if (to < 0 || to >= song.slides.length) return;
+        selectSlide(songUid, to);
         focusDragHandle(songUid, to);
         return;
       }
@@ -521,7 +634,6 @@
             + '<span class="st-song-copy"><span class="st-song-title">' + esc(song.title) + '</span>'
             + '<span class="st-song-meta">' + count + ' slide' + (count === 1 ? '' : 's') + (song.bookLabel ? ' · ' + esc(song.bookLabel) : '') + '</span></span>'
             + '</button>'
-            + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-event="' + esc(ev.id) + '" data-song="' + esc(song.uid) + '" aria-label="Remove ' + esc(song.title) + ' from the event" title="Remove song">' + IC.trash + '</button>'
             + '</div>';
         }).join('');
         if (addPanelEventId === ev.id) {
@@ -575,6 +687,7 @@
       event = ev;
       activeSongUid = event.songs[0] ? event.songs[0].uid : null;
       selected = null;
+      clearHistory();
       saveEvent();
       syncLiveDeck();
     }
@@ -596,6 +709,7 @@
     editingEventId = ev.id;
     addPanelEventId = null;
     expandedEvents.add(ev.id);
+    clearHistory();
     saveEvent();
     syncLiveDeck();
     renderAll();
@@ -650,6 +764,7 @@
         expandedEvents.add(event.id);
       }
       editingEventId = null;
+      clearHistory();
       saveEvent();
       syncLiveDeck();
       renderAll();
@@ -730,6 +845,27 @@
     }).join('');
   }
 
+  function makeSongItem(song, bookLabel) {
+    if (!song) return null;
+    const book = String(bookLabel || '').trim();
+    let slides = [];
+    try { slides = Core.buildSlides(song, book); } catch (e) { slides = []; }
+    slides = slides.map(function (s) {
+      const copy = normalizeSlide(s);
+      copy.uid = uid();
+      return copy;
+    });
+    if (!slides.length) return null;
+    return {
+      uid: uid(),
+      songId: String(song.id || ''),
+      title: song.title || 'Untitled',
+      bookLabel: book,
+      number: song.number != null ? String(song.number) : '',
+      slides: slides,
+    };
+  }
+
   function addSongById(songId, eventId) {
     if (typeof SONG_BY_ID === 'undefined') return;
     const entry = SONG_BY_ID[songId];
@@ -737,26 +873,17 @@
     const target = (eventId && store.events.find(function (e) { return e.id === eventId; })) || event;
     const song = entry.song;
     const bookLabel = (typeof bookName === 'function' ? bookName(entry.key) : entry.catName) || '';
-    let slides = [];
-    try { slides = Core.buildSlides(song, bookLabel); } catch (e) { slides = []; }
-    slides = slides.map(function (s) {
-      const copy = normalizeSlide(s);
-      copy.uid = uid();
-      return copy;
-    });
-    if (!slides.length) { showToast('This song has no lyrics to show.'); return; }
-    const item = {
-      uid: uid(),
-      songId: song.id,
-      title: song.title || 'Untitled',
-      bookLabel: bookLabel,
-      number: song.number != null ? String(song.number) : '',
-      slides: slides,
-    };
+    const item = makeSongItem(song, bookLabel);
+    if (!item) { showToast('This song has no lyrics to show.'); return; }
     if (target.id !== event.id) {
       store.activeId = target.id;
       event = target;
+      activeSongUid = target.songs[0] ? target.songs[0].uid : null;
+      selected = null;
+      expandedEvents.add(target.id);
+      clearHistory();
     }
+    pushUndo('Add song “' + item.title + '”');
     target.songs.push(item);
     expandedEvents.add(target.id);
     activeSongUid = item.uid;
@@ -776,6 +903,7 @@
     if (ev.id !== event.id) {
       store.activeId = ev.id;
       event = ev;
+      clearHistory();
       saveEvent();
       syncLiveDeck();
     }
@@ -830,7 +958,6 @@
       + '<button type="button" class="st-ico-btn" data-st-act="song-up" data-song="' + esc(song.uid) + '" aria-label="Move song up" title="Move song up"' + (si === 0 ? ' disabled' : '') + '>↑</button>'
       + '<button type="button" class="st-ico-btn" data-st-act="song-down" data-song="' + esc(song.uid) + '" aria-label="Move song down" title="Move song down"' + (si === event.songs.length - 1 ? ' disabled' : '') + '>↓</button>'
       + '<button type="button" class="st-btn st-btn-sm" data-st-act="add-slide" data-song="' + esc(song.uid) + '">' + IC.plus + '<span>Slide</span></button>'
-      + '<button type="button" class="st-ico-btn danger" data-st-act="song-remove" data-song="' + esc(song.uid) + '" aria-label="Remove song from event" title="Remove song">' + IC.trash + '</button>'
       + '</div></header>'
       + '<div class="st-thumbs">';
     song.slides.forEach(function (slide, idx) {
@@ -842,7 +969,6 @@
         + '<div class="st-thumb-meta"><span class="st-thumb-num">' + (idx + 1) + '</span><span class="st-thumb-label">' + esc(tagFor(slide)) + '</span></div>'
         + '<div class="st-thumb-acts">'
         + '<button type="button" class="st-ico-btn" data-st-act="slide-edit" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Edit slide" title="Edit slide">' + IC.pen + '</button>'
-        + '<button type="button" class="st-ico-btn danger" data-st-act="slide-remove" data-song="' + esc(song.uid) + '" data-idx="' + idx + '" aria-label="Remove slide" title="Remove slide">' + IC.trash + '</button>'
         + '</div></div>';
     });
     html += '</div></section>';
@@ -854,15 +980,21 @@
   function fitThumbs() {
     if (!el.slideSections) return;
     const frames = el.slideSections.querySelectorAll('.st-thumb-frame');
+    if (!frames.length) return;
+    // Read all sizes first so the browser lays out the thumbnails only once.
+    const boxes = new Array(frames.length);
+    for (let i = 0; i < frames.length; i++) {
+      boxes[i] = { w: frames[i].clientWidth, h: frames[i].clientHeight };
+    }
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i];
+      Core.applySlideVars(frame, settings);
       const song = findSong(frame.dataset.song);
       const slide = song && song.slides[Number(frame.dataset.idx)];
       if (!slide) continue;
-      Core.applySlideVars(frame, settings);
       const sEl = frame.querySelector('.pres-slide');
       if (sEl) {
-        const fit = Core.fitFactor(slide, settings, { w: frame.clientWidth, h: frame.clientHeight });
+        const fit = Core.fitFactor(slide, settings, boxes[i]);
         sEl.style.setProperty('--pres-fit', String(fit));
       }
     }
@@ -1016,7 +1148,15 @@
     renderSections();
     renderPreviews();
     updateHeader();
+    updateUndoButtons();
     if (settingsOpen) Core.applySettingsForm(el.settingsHost, settings);
+  }
+
+  // The projector overlay fills the whole app window, so Studio's own UI is not
+  // visible while it is the fullscreen output. Skip its preview work then.
+  function studioCoveredByShow() {
+    const ov = document.getElementById('presentation');
+    return !!(ov && ov.classList.contains('external-fs'));
   }
 
   // ─── Live state from the presentation bus ───
@@ -1050,19 +1190,26 @@
         selected = { songUid: curSlide.songUid, idx: curSlide.songSlideIndex };
       }
       if (!built) return;
+      if (studioCoveredByShow() || studioRenderTimer) return;
       renderPreviews();
       updateHeader();
       updateThumbStates();
     } else if (msg.type === 'tick') {
       liveTick = msg;
-      if (built && isLive()) updateLiveBar();
+      if (built && isLive() && !studioCoveredByShow() && !studioRenderTimer) updateLiveBar();
     } else if (msg.type === 'ended' || msg.type === 'inactive') {
       live = null;
       liveTick = null;
       if (!built) return;
-      renderPreviews();
-      updateHeader();
-      updateThumbStates();
+      if (deferredStudioRender || studioRenderTimer) {
+        deferredStudioRender = false;
+        if (studioRenderTimer) { clearTimeout(studioRenderTimer); studioRenderTimer = null; }
+        renderAll();
+      } else {
+        renderPreviews();
+        updateHeader();
+        updateThumbStates();
+      }
     }
   }
 
@@ -1109,6 +1256,8 @@
       case 'add-slide': openEditor(songUid, -1); break;
       case 'slide-edit': openEditor(songUid, idx); break;
       case 'slide-remove': removeSlide(songUid, idx); break;
+      case 'undo': undoSlideChange(); break;
+      case 'redo': redoSlideChange(); break;
       case 'select-song': selectSong(actEl.dataset.event, songUid); break;
       case 'add-song': addSongById(actEl.dataset.songId, actEl.dataset.event); break;
       case 'live-prev': send({ cmd: 'prev' }); break;
@@ -1116,6 +1265,42 @@
       case 'live-toggle': send({ cmd: 'togglePlay' }); break;
       case 'live-blank': send({ cmd: 'toggleBlackout' }); break;
     }
+  }
+
+  function scheduleStudioRenderAfterStart() {
+    if (studioRenderTimer) { clearTimeout(studioRenderTimer); studioRenderTimer = null; }
+    deferredStudioRender = false;
+    studioRenderTimer = setTimeout(function () {
+      studioRenderTimer = null;
+      // If the projector overlay covers Studio, skip the heavy render until
+      // the show ends; Studio is not visible while the slides are on screen.
+      if (studioCoveredByShow()) { deferredStudioRender = true; return; }
+      renderAll();
+    }, 80);
+  }
+
+  // From a song page: add the song to the active event when it is not there
+  // yet, open Slide Studio, and start its show at this song.
+  function presentSong(song, bookLabel) {
+    if (!song || isNative()) return false;
+    const book = String(bookLabel || song.catName || '').trim();
+    let item = song.id ? event.songs.find(function (s) { return s.songId === String(song.id); }) : null;
+    if (!item) {
+      item = makeSongItem(song, book);
+      if (!item) { showToast('This song has no lyrics to show.'); return true; }
+      event.songs.push(item);
+    }
+    expandedEvents.add(event.id);
+    activeSongUid = item.uid;
+    selected = { songUid: item.uid, idx: 0 };
+    saveEvent();
+    if (!built) { open(); startShow(); return true; }
+    // Open Studio and start the show first. Studio's slide list and previews
+    // render after, so the first slide appears without waiting for them.
+    showStudioView();
+    scheduleStudioRenderAfterStart();
+    startShow();
+    return true;
   }
 
   function startShow() {
@@ -1151,6 +1336,7 @@
     const i = findSongIndex(songUid);
     const j = i + dir;
     if (i < 0 || j < 0 || j >= event.songs.length) return;
+    pushUndo('Move song “' + (event.songs[i].title || 'song') + '”');
     const tmp = event.songs[i];
     event.songs[i] = event.songs[j];
     event.songs[j] = tmp;
@@ -1166,6 +1352,8 @@
     if (from < 0) return;
     to = Math.max(0, Math.min(ev.songs.length - 1, to));
     if (to === from) return;
+    if (ev.id === event.id) pushUndo('Move song “' + (ev.songs[from].title || 'song') + '”');
+    else clearHistory();
     const item = ev.songs.splice(from, 1)[0];
     ev.songs.splice(to, 0, item);
     saveEvent();
@@ -1178,15 +1366,27 @@
     const i = ev.songs.findIndex(function (s) { return s.uid === songUid; });
     if (i < 0) return;
     const name = ev.songs[i].title;
+    if (ev.id === event.id) pushUndo('Remove song “' + name + '”');
+    else clearHistory();
     ev.songs.splice(i, 1);
     if (ev.id === event.id) {
       if (activeSongUid === songUid) activeSongUid = ev.songs[i] ? ev.songs[i].uid : (ev.songs[0] ? ev.songs[0].uid : null);
+      if (selected && selected.songUid === songUid) selected = null;
       ensureSelection();
       syncLiveDeck();
     }
     saveEvent();
     renderAll();
     showToast('Removed “' + name + '”');
+    focusActiveSongRow();
+  }
+
+  function focusActiveSongRow() {
+    setTimeout(function () {
+      if (!el.eventsPanel) return;
+      const btn = el.eventsPanel.querySelector('.st-song-row.active .st-song-main') || el.eventsPanel.querySelector('.st-song-row .st-song-main');
+      if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
+    }, 25);
   }
 
   function moveSlideTo(songUid, from, to) {
@@ -1195,6 +1395,7 @@
     if (from < 0 || from >= song.slides.length) return;
     to = Math.max(0, Math.min(song.slides.length - 1, to));
     if (from === to) return;
+    pushUndo('Move slide');
     const item = song.slides.splice(from, 1)[0];
     song.slides.splice(to, 0, item);
     if (selected && selected.songUid === songUid) {
@@ -1205,6 +1406,23 @@
     saveEvent();
     syncLiveDeck();
     renderAll();
+  }
+
+  // Left/right move one slide. Up/down move one row in the thumbnail grid.
+  function slideArrowStep(focusedSlide, key) {
+    if (key === 'ArrowLeft') return -1;
+    if (key === 'ArrowRight') return 1;
+    const grid = focusedSlide && focusedSlide.closest ? focusedSlide.closest('.st-thumbs') : null;
+    const items = grid ? Array.prototype.slice.call(grid.querySelectorAll('.st-thumb-main')) : [];
+    if (!items.length) return key === 'ArrowUp' ? -1 : 1;
+    const firstTop = Math.round(items[0].getBoundingClientRect().top);
+    let cols = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (Math.abs(Math.round(items[i].getBoundingClientRect().top) - firstTop) > 2) break;
+      cols++;
+    }
+    cols = Math.max(1, cols);
+    return key === 'ArrowUp' ? -cols : cols;
   }
 
   function focusDragHandle(songUid, idx) {
@@ -1228,11 +1446,12 @@
     const fromIdx = Number(thumb.dataset.idx);
     if (!songUid || !isFinite(fromIdx)) return;
     const rect = thumb.getBoundingClientRect();
-    const touch = e.pointerType !== 'mouse';
+    const touch = e.pointerType === 'touch';
     drag = {
       pointerId: e.pointerId,
       songUid: songUid,
       fromIdx: fromIdx,
+      target: fromIdx,
       thumb: thumb,
       startX: e.clientX,
       startY: e.clientY,
@@ -1246,25 +1465,17 @@
       touch: touch,
       holdTimer: null,
       ghost: null,
-      marker: null,
       grid: null,
+      scrollRaf: 0,
     };
-    // On touch and pen, press and hold the slide to drag it. A quick swipe scrolls the list.
+    // On touch, press and hold the slide to drag it. A quick swipe scrolls the list.
     if (touch) {
       drag.holdTimer = setTimeout(function () {
         if (!drag || drag.active || !drag.touch) return;
         drag.holdTimer = null;
         beginThumbDrag({ clientX: drag.lastX, clientY: drag.lastY });
-      }, 320);
+      }, 220);
     }
-  }
-
-  function clearDropIndicator() {
-    const d = drag;
-    if (!d || !d.grid) return;
-    d.grid.querySelectorAll('.drop-before, .drop-after').forEach(function (b) {
-      b.classList.remove('drop-before', 'drop-after');
-    });
   }
 
   function beginThumbDrag(e) {
@@ -1286,22 +1497,25 @@
     });
     ghost.style.width = d.width + 'px';
     ghost.style.height = d.height + 'px';
-    ghost.style.left = (e.clientX - d.offsetX) + 'px';
-    ghost.style.top = (e.clientY - d.offsetY) + 'px';
+    ghost.style.left = '0px';
+    ghost.style.top = '0px';
+    ghost.style.transform = 'translate3d(' + (e.clientX - d.offsetX) + 'px,' + (e.clientY - d.offsetY) + 'px,0)';
     document.body.appendChild(ghost);
     d.ghost = ghost;
-    // The source tile stays in the grid as a dimmed placeholder, so the other
-    // tiles never move under the pointer while dragging.
+    // The source tile stays in the grid as a dimmed placeholder. It moves to
+    // the drop slot while dragging, so the other tiles shift right away.
     d.thumb.classList.add('is-dragging');
+    d.target = d.fromIdx;
     updateDropTarget(e.clientX, e.clientY);
+    startThumbAutoScroll(d);
   }
 
   // Target is the insertion index among the other tiles (0..count).
   function updateDropTarget(x, y) {
     const d = drag;
-    if (!d || !d.grid) return;
+    if (!d || !d.grid || !d.thumb) return;
     const others = Array.prototype.slice.call(d.grid.querySelectorAll('.st-thumb:not(.is-dragging)'));
-    if (!others.length) { clearDropIndicator(); d.target = 0; return; }
+    if (!others.length) { d.target = 0; return; }
     let target = others.length;
     for (let i = 0; i < others.length; i++) {
       const r = others[i].getBoundingClientRect();
@@ -1315,26 +1529,50 @@
         target = i + 1;
       }
     }
-    if (target === d.target && d.grid.querySelector('.drop-before, .drop-after')) return;
-    clearDropIndicator();
+    if (target === d.target) return;
     d.target = target;
-    if (target < others.length) others[target].classList.add('drop-before');
-    else others[others.length - 1].classList.add('drop-after');
+    const before = others[target] || null;
+    if (before) d.grid.insertBefore(d.thumb, before);
+    else d.grid.appendChild(d.thumb);
   }
 
   function autoScrollThumbs(y) {
-    if (!el.slideSections) return;
+    if (!el.slideSections) return false;
     const r = el.slideSections.getBoundingClientRect();
-    if (y < r.top + 44) el.slideSections.scrollTop -= 12;
-    else if (y > r.bottom - 44) el.slideSections.scrollTop += 12;
+    const edge = Math.min(64, Math.max(28, r.height * 0.22));
+    let delta = 0;
+    if (y < r.top + edge) delta = -Math.ceil((r.top + edge - y) / 2.5);
+    else if (y > r.bottom - edge) delta = Math.ceil((y - (r.bottom - edge)) / 2.5);
+    if (!delta) return false;
+    delta = Math.max(-16, Math.min(16, delta));
+    const prev = el.slideSections.scrollTop;
+    el.slideSections.scrollTop = prev + delta;
+    return el.slideSections.scrollTop !== prev;
+  }
+
+  function stopThumbAutoScroll(d) {
+    if (d && d.scrollRaf) {
+      cancelAnimationFrame(d.scrollRaf);
+      d.scrollRaf = 0;
+    }
+  }
+
+  function startThumbAutoScroll(d) {
+    if (!d || d.scrollRaf) return;
+    const tick = function () {
+      if (drag !== d || !d.active) { d.scrollRaf = 0; return; }
+      if (autoScrollThumbs(d.lastY)) updateDropTarget(d.lastX, d.lastY);
+      d.scrollRaf = requestAnimationFrame(tick);
+    };
+    d.scrollRaf = requestAnimationFrame(tick);
   }
 
   function moveThumbDrag(x, y) {
     const d = drag;
     if (!d || !d.active || !d.ghost) return;
-    d.ghost.style.left = (x - d.offsetX) + 'px';
-    d.ghost.style.top = (y - d.offsetY) + 'px';
-    autoScrollThumbs(y);
+    d.lastX = x;
+    d.lastY = y;
+    d.ghost.style.transform = 'translate3d(' + (x - d.offsetX) + 'px,' + (y - d.offsetY) + 'px,0)';
     updateDropTarget(x, y);
   }
 
@@ -1354,7 +1592,7 @@
         }
         return;
       }
-      if (dist < 6) return;
+      if (dist < 4) return;
       beginThumbDrag(e);
     }
     if (!drag.active) return;
@@ -1377,14 +1615,19 @@
     const d = drag;
     if (!d) return;
     if (d.holdTimer) clearTimeout(d.holdTimer);
+    stopThumbAutoScroll(d);
     drag = null;
     document.body.classList.remove('st-dragging');
     if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
     if (d.thumb) d.thumb.classList.remove('is-dragging');
-    clearDropIndicator();
     if (d.active) suppressClickUntil = Date.now() + 300;
-    if (commit && d.active && typeof d.target === 'number' && d.target !== d.fromIdx) {
-      moveSlideTo(d.songUid, d.fromIdx, d.target);
+    if (commit && d.active && d.grid && d.thumb) {
+      const tiles = Array.prototype.slice.call(d.grid.querySelectorAll('.st-thumb'));
+      const to = tiles.indexOf(d.thumb);
+      if (to >= 0 && to !== d.fromIdx) {
+        moveSlideTo(d.songUid, d.fromIdx, to);
+        focusDragHandle(d.songUid, to);
+      }
     }
   }
 
@@ -1414,22 +1657,22 @@
     const fromIdx = ev.songs.findIndex(function (s) { return s.uid === songUid; });
     if (fromIdx < 0) return;
     const rect = row.getBoundingClientRect();
-    const touch = e.pointerType !== 'mouse';
+    const touch = e.pointerType === 'touch';
     songDrag = {
       pointerId: e.pointerId, eventId: ev.id, songUid: songUid, fromIdx: fromIdx,
       row: row, list: row.parentNode, startX: e.clientX, startY: e.clientY,
       lastX: e.clientX, lastY: e.clientY,
       offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top,
       width: rect.width, height: rect.height,
-      active: false, touch: touch, holdTimer: null, ghost: null, target: null,
+      active: false, touch: touch, holdTimer: null, ghost: null, target: fromIdx, scrollRaf: 0,
     };
-    // On touch and pen, press and hold a song row to drag it. A quick swipe scrolls the list.
+    // On touch, press and hold a song row to drag it. A quick swipe scrolls the list.
     if (touch) {
       songDrag.holdTimer = setTimeout(function () {
         if (!songDrag || songDrag.active || !songDrag.touch) return;
         songDrag.holdTimer = null;
         beginSongDrag({ clientX: songDrag.lastX, clientY: songDrag.lastY });
-      }, 320);
+      }, 220);
     }
   }
 
@@ -1457,14 +1700,15 @@
     });
     ghost.style.width = d.width + 'px';
     ghost.style.height = d.height + 'px';
-    ghost.style.left = (e.clientX - d.offsetX) + 'px';
-    ghost.style.top = (e.clientY - d.offsetY) + 'px';
+    ghost.style.left = '0px';
+    ghost.style.top = '0px';
+    ghost.style.transform = 'translate3d(' + (e.clientX - d.offsetX) + 'px,' + (e.clientY - d.offsetY) + 'px,0)';
     document.body.appendChild(ghost);
     d.ghost = ghost;
-    // The source row stays in the list as a dimmed placeholder, so the other
-    // rows never move under the pointer while dragging.
+    // The source row stays in the list as a dimmed placeholder.
     d.row.classList.add('is-dragging');
     updateSongDropTarget(e.clientY);
+    startSongAutoScroll(d);
   }
 
   // Target is the insertion index among the other rows (0..count).
@@ -1486,18 +1730,42 @@
   }
 
   function autoScrollSongList(y) {
-    if (!el.eventsPanel) return;
+    if (!el.eventsPanel) return false;
     const r = el.eventsPanel.getBoundingClientRect();
-    if (y < r.top + 40) el.eventsPanel.scrollTop -= 12;
-    else if (y > r.bottom - 40) el.eventsPanel.scrollTop += 12;
+    const edge = 44;
+    let delta = 0;
+    if (y < r.top + edge) delta = -Math.ceil((r.top + edge - y) / 2.5);
+    else if (y > r.bottom - edge) delta = Math.ceil((y - (r.bottom - edge)) / 2.5);
+    if (!delta) return false;
+    delta = Math.max(-16, Math.min(16, delta));
+    const prev = el.eventsPanel.scrollTop;
+    el.eventsPanel.scrollTop = prev + delta;
+    return el.eventsPanel.scrollTop !== prev;
+  }
+
+  function stopSongAutoScroll(d) {
+    if (d && d.scrollRaf) {
+      cancelAnimationFrame(d.scrollRaf);
+      d.scrollRaf = 0;
+    }
+  }
+
+  function startSongAutoScroll(d) {
+    if (!d || d.scrollRaf) return;
+    const tick = function () {
+      if (songDrag !== d || !d.active) { d.scrollRaf = 0; return; }
+      if (autoScrollSongList(d.lastY)) updateSongDropTarget(d.lastY);
+      d.scrollRaf = requestAnimationFrame(tick);
+    };
+    d.scrollRaf = requestAnimationFrame(tick);
   }
 
   function moveSongDrag(x, y) {
     const d = songDrag;
     if (!d || !d.active || !d.ghost) return;
-    d.ghost.style.left = (x - d.offsetX) + 'px';
-    d.ghost.style.top = (y - d.offsetY) + 'px';
-    autoScrollSongList(y);
+    d.lastX = x;
+    d.lastY = y;
+    d.ghost.style.transform = 'translate3d(' + (x - d.offsetX) + 'px,' + (y - d.offsetY) + 'px,0)';
     updateSongDropTarget(y);
   }
 
@@ -1517,7 +1785,7 @@
         }
         return;
       }
-      if (dist < 6) return;
+      if (dist < 4) return;
       beginSongDrag(e);
     }
     if (!songDrag || !songDrag.active) return;
@@ -1540,6 +1808,7 @@
     const d = songDrag;
     if (!d) return;
     if (d.holdTimer) clearTimeout(d.holdTimer);
+    stopSongAutoScroll(d);
     songDrag = null;
     document.body.classList.remove('st-dragging');
     if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
@@ -1581,6 +1850,7 @@
     slide.uid = uid();
     let at = song.slides.length;
     if (selected && selected.songUid === song.uid) at = Math.min(song.slides.length, selected.idx + 1);
+    pushUndo('Paste slide');
     song.slides.splice(at, 0, slide);
     activeSongUid = song.uid;
     selected = { songUid: song.uid, idx: at };
@@ -1619,8 +1889,10 @@
 
   function removeSlide(songUid, idx) {
     const song = findSong(songUid);
-    if (!song) return;
+    if (!song || !song.slides[idx]) return;
     if (song.slides.length <= 1) { showToast('A song needs at least one slide.'); return; }
+    const label = tagFor(song.slides[idx]);
+    pushUndo('Delete “' + label + '”');
     song.slides.splice(idx, 1);
     if (selected && selected.songUid === songUid) {
       if (selected.idx === idx) selected.idx = Math.min(idx, song.slides.length - 1);
@@ -1629,6 +1901,8 @@
     saveEvent();
     syncLiveDeck();
     renderAll();
+    showToast('Deleted “' + label + '”');
+    focusSelectedThumb();
   }
 
   function openSettings() {
@@ -1793,9 +2067,11 @@
     if (!song) { closeEditor(); return; }
     const slide = readEditorSlide();
     if (editor.idx >= 0 && song.slides[editor.idx]) {
+      pushUndo('Edit “' + tagFor(song.slides[editor.idx]) + '”');
       if (song.slides[editor.idx].uid) slide.uid = song.slides[editor.idx].uid;
       song.slides[editor.idx] = slide;
     } else {
+      pushUndo('Add “' + tagFor(slide) + '”');
       slide.uid = slide.uid || uid();
       song.slides.push(slide);
       editor.idx = song.slides.length - 1;
@@ -2166,14 +2442,17 @@
   function isNative() {
     return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   }
-  function open(pushFlag) {
-    if (isNative()) return;
-    if (!built) buildDom();
+  function showStudioView(pushFlag) {
     const already = document.body.dataset.view === 'studio';
     if (typeof window.showView === 'function') window.showView('studio');
     window.scrollTo(0, 0);
-    renderAll();
     if (pushFlag !== false && !already && typeof window.navPush === 'function') window.navPush();
+  }
+  function open(pushFlag) {
+    if (isNative()) return;
+    if (!built) buildDom();
+    showStudioView(pushFlag);
+    renderAll();
   }
 
   function fitVisible() {
@@ -2242,8 +2521,69 @@
         e.preventDefault(); send({ cmd: 'toggleBlackout' }); break;
     }
   }
+  function onStudioEditKey(e) {
+    if (document.body.dataset.view !== 'studio' || !built) return;
+    if (drag || songDrag) return;
+    if (editor || settingsOpen || downloadOpen) return;
+    const t = e.target;
+    const tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const key = String(e.key || '').toLowerCase();
+    if (mod && !e.altKey) {
+      if (key === 'z' && !e.shiftKey) {
+        if (!undoStack.length) return;
+        e.preventDefault();
+        undoSlideChange();
+        return;
+      }
+      if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        if (!redoStack.length) return;
+        e.preventDefault();
+        redoSlideChange();
+        return;
+      }
+      return;
+    }
+    if (e.altKey || mod) return;
+    if (e.key === 'Delete' || (e.key === 'Backspace' && !isOurLive())) {
+      const active = document.activeElement;
+      const thumb = active && active.closest ? active.closest('.st-thumb-main') : null;
+      if (thumb && el.slideSections && el.slideSections.contains(thumb)) {
+        const songUid = thumb.dataset.song;
+        const idx = Number(thumb.dataset.idx);
+        const song = findSong(songUid);
+        if (!song || idx < 0 || idx >= song.slides.length) return;
+        e.preventDefault();
+        if (!selected || selected.songUid !== songUid || selected.idx !== idx) selectSlide(songUid, idx);
+        removeSlide(songUid, idx);
+        return;
+      }
+      const songBtn = active && active.closest ? active.closest('.st-song-main') : null;
+      if (songBtn && el.eventsPanel && el.eventsPanel.contains(songBtn)) {
+        const songUid = songBtn.dataset.song;
+        const eventId = songBtn.dataset.event || '';
+        const ev = (eventId && store.events.find(function (x) { return x.id === eventId; })) || event;
+        if (!ev || !songUid) return;
+        if (!ev.songs.some(function (s) { return s.uid === songUid; })) return;
+        e.preventDefault();
+        if (ev.id !== event.id) {
+          store.activeId = ev.id;
+          event = ev;
+          activeSongUid = songUid;
+          selected = null;
+          expandedEvents.add(ev.id);
+          clearHistory();
+          saveEvent();
+          syncLiveDeck();
+        }
+        removeSong(songUid, ev.id);
+      }
+    }
+  }
   document.addEventListener('keydown', onStudioKey);
   document.addEventListener('keydown', onStudioClipKey);
+  document.addEventListener('keydown', onStudioEditKey);
 
   function reloadFromStorage() {
     store = loadStore();
@@ -2255,6 +2595,7 @@
     editingEventId = null;
     addPanelEventId = null;
     expandedEvents = new Set([event.id]);
+    clearHistory();
     if (built) renderAll();
   }
 
@@ -2264,6 +2605,7 @@
     closeEditor: closeEditor,
     closeSettings: closeSettings,
     openDownloadForSong: openDownloadForSong,
+    presentSong: presentSong,
     exportData: function () { return clone(store); },
     reloadFromStorage: reloadFromStorage,
   };

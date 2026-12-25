@@ -33,6 +33,25 @@
   let screenDetails = null;
   let screenListenerBound = false;
   let fsExitPending = false;
+  let companionScreen = null;
+  let pendingExternalFs = false;
+  let projectionToken = 0;
+  let sessionSaveTimer = null;
+  let pendingSession = null;
+  function scheduleSessionSave(snap) {
+    pendingSession = snap;
+    if (sessionSaveTimer) return;
+    sessionSaveTimer = setTimeout(function () {
+      sessionSaveTimer = null;
+      const s = pendingSession;
+      pendingSession = null;
+      if (s) Core.saveSession(s);
+    }, 150);
+  }
+  function cancelSessionSave() {
+    if (sessionSaveTimer) { clearTimeout(sessionSaveTimer); sessionSaveTimer = null; }
+    pendingSession = null;
+  }
   let lastFocus = null;
   let bus = null;
 
@@ -48,6 +67,7 @@
     playing: false,
     blackout: false,
     external: false,
+    fsExternal: false,
     slideElapsed: 0,
     timerMs: 0,
     timerRunning: false,
@@ -115,6 +135,11 @@
     });
 
     overlay.addEventListener('click', function (e) {
+      // After Esc leaves full screen on the projector, one click fills it again.
+      if (state.fsExternal && !document.fullscreenElement) {
+        requestFs();
+        return;
+      }
       const actEl = e.target.closest ? e.target.closest('[data-pres-act]') : null;
       if (actEl && overlay.contains(actEl)) {
         handleAction(actEl.dataset.presAct);
@@ -214,17 +239,23 @@
     if (panelOpen) closeSettingsPanel(); else openSettingsPanel();
   }
 
+  function overlayIsOutput() {
+    return state.host !== 'studio' || state.fsExternal || pendingExternalFs;
+  }
+
   function renderCurrentSlide(animated, dir) {
     if (!overlay) return;
     // Studio is the presenter view; the hidden overlay gives Studio no slide to draw.
-    if (state.host === 'studio') return;
+    if (!overlayIsOutput()) return;
     const slide = state.slides[state.index];
     Core.applySlideVars(overlay, state.settings);
     if (!slide) { host.innerHTML = ''; renderControls(); return; }
     host.innerHTML = Core.slideHTML(slide);
     const el = host.querySelector('.pres-slide');
     if (el) {
-      const fit = Core.fitFactor(slide, state.settings, { w: host.clientWidth, h: host.clientHeight });
+      const vw = window.innerWidth || (stage && stage.clientWidth) || 1280;
+      const vh = window.innerHeight || (stage && stage.clientHeight) || 720;
+      const fit = Core.fitFactor(slide, state.settings, { w: vw, h: vh });
       el.style.setProperty('--pres-fit', String(fit));
       if (animated) {
         el.classList.add(dir === 'prev' ? 'pres-enter-prev' : 'pres-enter-next');
@@ -272,7 +303,7 @@
     return Math.max(0, state.settings.interval * 1000 - state.slideElapsed);
   }
   function updateBlackout() {
-    if (state.host === 'studio') return;
+    if (!overlayIsOutput()) return;
     if (blackoutEl) blackoutEl.classList.toggle('on', !!state.blackout);
     if (overlay) overlay.classList.toggle('blackout-on', !!state.blackout);
     renderControls();
@@ -426,7 +457,7 @@
         }
       }
     }
-    if (state.external && (!projectionWin || projectionWin.closed)) {
+    if (state.external && !state.fsExternal && (!projectionWin || projectionWin.closed)) {
       fallbackToLocal('Projector window closed. Showing on this screen.');
     }
     if (state.timerRunning) state.timerMs += dt;
@@ -475,7 +506,7 @@
   function broadcastState() {
     if (!state.active) return;
     const snap = snapshot();
-    Core.saveSession(snap);
+    scheduleSessionSave(snap);
     if (bus) bus.post({ type: 'state', state: snap });
   }
   function postState() {
@@ -631,7 +662,10 @@
   }
   function setExternal(on) {
     state.external = !!on;
+    state.fsExternal = false;
+    companionScreen = null;
     if (!overlay) return;
+    overlay.classList.remove('external-fs');
     overlay.classList.toggle('external', state.external);
     if (state.host === 'studio') {
       // Studio stays the presenter view with or without a projector window.
@@ -665,7 +699,22 @@
     closeProjectionWindow();
     if (!state.active) return;
     const was = state.external;
+    const wasFsExternal = state.fsExternal;
     state.external = false;
+    state.fsExternal = false;
+    companionScreen = null;
+    if (overlay) overlay.classList.remove('external-fs', 'fs-pending');
+    if (document.fullscreenElement) {
+      fsExitPending = true;
+      try {
+        const p = document.exitFullscreen();
+        if (p && typeof p.catch === 'function') p.catch(function () { fsExitPending = false; });
+      } catch (e) { fsExitPending = false; }
+    }
+    if (wasFsExternal && state.host === 'studio') {
+      try { if (presenterWin && !presenterWin.closed) presenterWin.close(); } catch (e) {}
+      presenterWin = null;
+    }
     if (state.host === 'studio') {
       // The show keeps running inside Slide Studio; no overlay on this screen.
       if (overlay) {
@@ -689,8 +738,116 @@
     if (was) showToast(msg || 'Showing on this screen.');
     broadcastState();
   }
+  // Opens the slide overlay full screen on the other screen and then opens
+  // the presenter popup on this screen. Chrome allows both from one click
+  // when the site has screen permission (Fullscreen Companion Window).
+  function requestExternalFullscreen(scr) {
+    return new Promise(function (resolve) {
+      if (!overlay || typeof overlay.requestFullscreen !== 'function') { resolve(false); return; }
+      pendingExternalFs = true;
+      overlay.classList.add('is-open', 'fs-pending');
+      overlay.classList.remove('controls-hidden', 'external');
+      overlay.setAttribute('aria-hidden', 'false');
+      renderCurrentSlide(false);
+      let p;
+      try {
+        p = overlay.requestFullscreen({ navigationUI: 'hide', screen: scr });
+      } catch (e) {
+        pendingExternalFs = false;
+        overlay.classList.remove('fs-pending');
+        resolve(false);
+        return;
+      }
+      let done = false;
+      function finish(ok) {
+        if (done) return;
+        done = true;
+        pendingExternalFs = false;
+        if (ok) overlay.classList.remove('fs-pending');
+        resolve(!!ok && !!document.fullscreenElement);
+      }
+      if (!p || typeof p.then !== 'function') { finish(!!document.fullscreenElement); return; }
+      p.then(function () { finish(true); }, function () { finish(false); });
+      setTimeout(function () { finish(!!document.fullscreenElement); }, 2500);
+    });
+  }
+  function activateExternalFullscreen(scr, presenterScreen) {
+    companionScreen = scr;
+    state.external = true;
+    state.fsExternal = true;
+    if (overlay) {
+      overlay.classList.remove('fs-pending', 'external');
+      overlay.classList.add('is-open', 'external-fs');
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+    document.body.classList.add('pres-active');
+    renderCurrentSlide(false);
+    updateBlackout();
+    openPresenterWindow(presenterScreen || currentScreenInfo());
+    broadcastState();
+  }
+  function requestOutputFullscreen(scr, presenterScreen) {
+    return requestExternalFullscreen(scr).then(function (ok) {
+      if (!ok) return false;
+      activateExternalFullscreen(scr, presenterScreen);
+      return true;
+    });
+  }
+  async function startProjection(token) {
+    const extended = !!(window.screen && window.screen.isExtended);
+    if (extended) {
+      let granted = !!screenDetails;
+      if (!granted) {
+        try {
+          if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+            const status = await navigator.permissions.query({ name: 'window-management' });
+            granted = !!(status && status.state === 'granted');
+          }
+        } catch (e) { granted = false; }
+      }
+      if (token !== projectionToken || !state.active) return;
+      if (granted) {
+        let details = null;
+        try { details = await ensureScreenDetails(); } catch (e) { details = null; }
+        if (token !== projectionToken || !state.active) return;
+        if (details && details.screens) {
+          const origin = details.currentScreen || currentScreenInfo();
+          const scr = details.screens.find(function (s) { return s !== origin; }) || null;
+          if (scr) {
+            const ok = await requestOutputFullscreen(scr, origin);
+            if (token !== projectionToken || !state.active) {
+              if (ok && document.fullscreenElement) {
+                try { const p = document.exitFullscreen(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+              }
+              return;
+            }
+            if (ok) return;
+            // Full screen on the other screen did not work. Put the overlay
+            // back and use the projector popup as before.
+            if (overlay) {
+              overlay.classList.remove('fs-pending');
+              if (state.host === 'studio') {
+                overlay.classList.remove('is-open');
+                overlay.setAttribute('aria-hidden', 'true');
+              }
+            }
+          }
+        }
+      }
+    }
+    if (token !== projectionToken || !state.active) return;
+    if (extended) ensureScreenDetails();
+    if (state.host !== 'studio') openPresenterWindow();
+    if (extended) {
+      try {
+        projectionWin = window.open('projection.html', 'labu_projector', 'popup=yes,width=960,height=540,left=60,top=40');
+      } catch (e) { projectionWin = null; }
+    }
+    maybeProjectExternal();
+    if (state.host !== 'studio') requestFs();
+  }
   async function maybeProjectExternal() {
-    if (!state.active || isNative) return;
+    if (!state.active || isNative || state.fsExternal) return;
     if (state.external && projectionWin && !projectionWin.closed) return;
     const details = await ensureScreenDetails();
     if (!state.active) return;
@@ -717,6 +874,11 @@
   }
   function onScreensChange() {
     if (!state.active) return;
+    if (state.fsExternal) {
+      const still = !!(screenDetails && screenDetails.screens && companionScreen && screenDetails.screens.indexOf(companionScreen) >= 0);
+      if (!still) fallbackToLocal('Second screen is gone. Showing on this screen.');
+      return;
+    }
     if (state.external) {
       if (!projectionWin || projectionWin.closed) { fallbackToLocal('Projector window closed. Showing on this screen.'); return; }
       const scr = externalScreen();
@@ -763,6 +925,7 @@
     if (!state.active || !overlay || state.external) return;
     if (document.fullscreenElement) { fsExitPending = false; return; }
     if (fsExitPending) { fsExitPending = false; return; }
+    if (state.fsExternal) return;
     // Losing fullscreen (for example when the presenter window takes focus)
     // must not end the show. The overlay stays open in windowed mode.
     if (resizeTimer) clearTimeout(resizeTimer);
@@ -771,9 +934,11 @@
     showToast('Full screen is off. Press F to go full screen again.');
   });
   window.addEventListener('resize', function () {
-    if (!state.active || state.external || state.host === 'studio') return;
+    if (!state.active) return;
+    if (state.external && !state.fsExternal) return;
+    if (state.host === 'studio' && !state.fsExternal && !pendingExternalFs) return;
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { if (state.active && !state.external && state.host !== 'studio') renderCurrentSlide(false); }, 80);
+    resizeTimer = setTimeout(function () { if (state.active && overlayIsOutput()) renderCurrentSlide(false); }, 80);
   });
 
   // ─── Start / end ───
@@ -807,6 +972,9 @@
     state.playing = false;
     state.blackout = false;
     state.external = false;
+    state.fsExternal = false;
+    companionScreen = null;
+    pendingExternalFs = false;
     state.slideElapsed = 0;
     state.timerMs = 0;
     state.timerRunning = false;
@@ -815,7 +983,7 @@
     const studioHost = state.host === 'studio';
     panelOpen = false;
     panelEl.classList.remove('open');
-    overlay.classList.remove('controls-hidden', 'blackout-on', 'external');
+    overlay.classList.remove('controls-hidden', 'blackout-on', 'external', 'external-fs', 'fs-pending');
     if (studioHost) {
       // Slide Studio is the presenter view, so the overlay stays hidden.
       // Slides go to a second screen when one is found; otherwise the
@@ -838,23 +1006,12 @@
 
     startTicker();
     broadcastState();
-    if (!isNative) {
-      const extended = !!(window.screen && window.screen.isExtended);
-      // Ask for the screen permission before opening any window: window.open
-      // uses up the click that Chrome needs to show its permission prompt.
-      if (extended) ensureScreenDetails();
-      // Slide Studio is its own presenter view; never open a separate popup.
-      // The presenter opens first so a blocked projector popup leaves the
-      // overlay on this screen with working controls.
-      if (!studioHost) openPresenterWindow();
-      if (extended) {
-        try {
-          projectionWin = window.open('projection.html', 'labu_projector', 'popup=yes,width=960,height=540,left=60,top=40');
-        } catch (e) { projectionWin = null; }
-      }
-      maybeProjectExternal();
+    if (isNative) {
+      if (!studioHost) requestFs();
+    } else {
+      const token = ++projectionToken;
+      startProjection(token);
     }
-    if (!studioHost) requestFs();
   }
 
   function setDeck(slides) {
@@ -883,11 +1040,16 @@
     state.active = false;
     state.playing = false;
     state.external = false;
+    state.fsExternal = false;
+    companionScreen = null;
+    pendingExternalFs = false;
+    projectionToken++;
     stopTicker();
     clearTimeout(hideTimer);
     clearTimeout(toastTimer);
     clearTimeout(resizeTimer);
     if (bus) bus.post({ type: 'ended', hostId: HOST_ID });
+    cancelSessionSave();
     Core.clearSession();
     clearProjectionPlaceTimers();
     try { if (presenterWin && !presenterWin.closed) presenterWin.close(); } catch (e) {}
@@ -903,7 +1065,7 @@
       } catch (e) { fsExitPending = false; }
     }
     if (overlay) {
-      overlay.classList.remove('is-open', 'controls-hidden', 'blackout-on', 'auto-off', 'external');
+      overlay.classList.remove('is-open', 'controls-hidden', 'blackout-on', 'auto-off', 'external', 'external-fs', 'fs-pending');
       overlay.setAttribute('aria-hidden', 'true');
       if (panelEl) panelEl.classList.remove('open');
       if (host) host.innerHTML = '';
@@ -968,6 +1130,7 @@
   window.addEventListener('beforeunload', function () {
     if (state.active) {
       try { if (presenterWin && !presenterWin.closed) presenterWin.close(); } catch (e) {}
+      cancelSessionSave();
       Core.clearSession();
       if (bus) bus.post({ type: 'ended', hostId: HOST_ID });
     }

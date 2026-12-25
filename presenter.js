@@ -14,6 +14,8 @@
   let lastActiveIdx = -1;
   let settingsOpen = false;
   let clockTimer = null;
+  let lastStateJson = '';
+  let lastSettingsJson = '';
   const el = {};
 
   function fmtTimer(ms) {
@@ -233,15 +235,31 @@
     return slide.kind === 'title' ? 'Title' : (slide.label || '');
   }
 
+  function slideContentKey(slide) {
+    if (!slide) return '';
+    if (slide.kind === 'title') return 't|' + (slide.title || '') + '|' + (slide.subtitle || '');
+    return 's|' + (slide.type || '') + '|' + (slide.label || '') + '|' + (slide.verse || 0) + '|' + (slide.lines || []).join('\n');
+  }
   function renderPreview(frame, slide, settings) {
     if (!frame) return;
     Core.applySlideVars(frame, settings);
     if (!slide) {
+      frame.__slideKey = '';
       frame.classList.add('prv-frame-empty');
       frame.innerHTML = '<div class="prv-frame-placeholder">End of song</div>';
       return;
     }
     frame.classList.remove('prv-frame-empty');
+    const key = slideContentKey(slide);
+    if (frame.__slideKey === key) {
+      const existing = frame.querySelector('.pres-slide');
+      if (existing) {
+        const fit = Core.fitFactor(slide, settings, { w: frame.clientWidth, h: frame.clientHeight });
+        existing.style.setProperty('--pres-fit', String(fit));
+      }
+      return;
+    }
+    frame.__slideKey = key;
     frame.innerHTML = Core.slideHTML(slide);
     const slideEl = frame.querySelector('.pres-slide');
     if (slideEl) {
@@ -326,7 +344,11 @@
     renderPreview(el.nextFrame, nextSlide, st.settings);
     renderSlideList();
     updateControls();
-    Core.applySettingsForm(el.settingsHost, st.settings);
+    const settingsJson = JSON.stringify(st.settings);
+    if (settingsJson !== lastSettingsJson) {
+      lastSettingsJson = settingsJson;
+      Core.applySettingsForm(el.settingsHost, st.settings);
+    }
     updateTick();
   }
 
@@ -334,6 +356,8 @@
     st = null;
     lastTick = null;
     lastSlidesKey = '';
+    lastStateJson = '';
+    lastSettingsJson = '';
     el.emptyTitle.textContent = title;
     el.emptyText.textContent = text;
     el.empty.classList.add('show');
@@ -358,6 +382,9 @@
   function onBusMessage(msg) {
     if (!msg) return;
     if (msg.type === 'state' && msg.state) {
+      const sig = JSON.stringify(msg.state);
+      if (sig === lastStateJson) return;
+      lastStateJson = sig;
       st = msg.state;
       lastTick = null;
       hideEmpty();
@@ -377,6 +404,7 @@
   const saved = Core.loadSession();
   if (saved && saved.active && Array.isArray(saved.slides) && saved.slides.length) {
     st = saved;
+    lastStateJson = JSON.stringify(saved);
     hideEmpty();
     renderAll();
   } else {

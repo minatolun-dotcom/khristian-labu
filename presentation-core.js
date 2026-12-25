@@ -278,9 +278,9 @@
   // line; if a line is too long for that, allow wrapping and fit by height.
   // box is the slide's pixel size; when omitted, assume 16:9.
   const MIN_FIT = 0.1;
-  function fitFactor(slide, settings, box) {
-    if (!slide) return 1;
-    const s = settings || DEFAULT_SETTINGS;
+  const FIT_CACHE_MAX = 600;
+  const _fitCache = new Map();
+  function computeFitFactor(slide, s, box) {
     let wPu = 100, hPu = 56.25;
     if (box && box.w > 0 && box.h > 0) {
       const puPx = Math.min(box.w / 100, box.h * 1.8 / 100);
@@ -332,6 +332,23 @@
     }
     return MIN_FIT;
   }
+  function fitFactor(slide, settings, box) {
+    if (!slide) return 1;
+    const s = settings || DEFAULT_SETTINGS;
+    const bw = box && box.w > 0 ? Math.round(box.w) : 0;
+    const bh = box && box.h > 0 ? Math.round(box.h) : 0;
+    const fontsStatus = (typeof document !== 'undefined' && document.fonts && document.fonts.status) ? document.fonts.status : 'loaded';
+    const contentKey = slide.kind === 'title'
+      ? 't|' + (slide.title || '') + '|' + (slide.subtitle || '')
+      : 's|' + (slide.type || '') + '|' + (slide.verse || 0) + '|' + (slide.label || '') + '|' + (slide.lines || []).join('\u0001');
+    const key = contentKey + '|' + [s.titleFont, s.titleBold ? 1 : 0, s.titleItalic ? 1 : 0, s.titleSize, s.subSize, s.bodyFont, s.bodyBold ? 1 : 0, s.bodyItalic ? 1 : 0, s.bodySize, s.chorusItalic ? 1 : 0, bw, bh, fontsStatus].join(',');
+    const cached = _fitCache.get(key);
+    if (cached !== undefined) return cached;
+    const val = computeFitFactor(slide, s, box);
+    if (_fitCache.size >= FIT_CACHE_MAX) _fitCache.clear();
+    _fitCache.set(key, val);
+    return val;
+  }
 
   function slideLabelHTML(slide) {
     let verseNo = slide.verse;
@@ -364,12 +381,25 @@
       + '</div>';
   }
 
+  const _varsSanitizeCache = typeof WeakMap === 'function' ? new WeakMap() : null;
   function applySlideVars(el, settings) {
     if (!el) return;
-    const s = sanitize(settings || {});
+    // Same settings object: nothing changed. Avoid sanitize and style writes.
+    if (settings && typeof settings === 'object' && el.__presVarsRef === settings) return;
+    let s;
+    if (settings && typeof settings === 'object' && _varsSanitizeCache) {
+      s = _varsSanitizeCache.get(settings);
+      if (!s) { s = sanitize(settings); _varsSanitizeCache.set(settings, s); }
+    } else {
+      s = sanitize(settings || {});
+    }
     const titleFont = FONTS[s.titleFont] || FONTS.times;
     const subFont = FONTS[s.subFont] || FONTS.times;
     const bodyFont = FONTS[s.bodyFont] || FONTS.archivo;
+    const sig = [s.bg, s.text, s.accent, titleFont.css, s.titleBold ? 1 : 0, s.titleItalic ? 1 : 0, s.titleSize, subFont.css, s.subBold ? 1 : 0, s.subItalic ? 1 : 0, s.subSize, bodyFont.css, s.bodyBold ? 1 : 0, s.bodyItalic ? 1 : 0, s.bodySize, s.chorusItalic ? 1 : 0].join('|');
+    if (settings && typeof settings === 'object') el.__presVarsRef = settings;
+    if (el.__presVarsSig === sig) return;
+    el.__presVarsSig = sig;
     el.style.setProperty('--pres-bg', s.bg);
     el.style.setProperty('--pres-text', s.text);
     el.style.setProperty('--pres-accent', s.accent);

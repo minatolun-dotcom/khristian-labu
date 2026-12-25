@@ -140,6 +140,13 @@
 /* When the show is sent to a second screen, the main window keeps the app or
    Slide Studio visible and does not cover itself with the slide overlay. */
 .presentation.is-open.external { display: none !important; }
+/* Full screen projector: the overlay itself fills the other screen. Hide its
+   controls so only the slide shows there. */
+.presentation.is-open.external-fs { display: block; cursor: none; }
+.presentation.external-fs .pres-controls,
+.presentation.external-fs .pres-panel,
+.presentation.external-fs .pres-toast { display: none !important; }
+.presentation.fs-pending { opacity: 0; pointer-events: none; }
 body.pres-active { overflow: hidden !important; }
 .pres-stage {
   position: absolute;
@@ -1318,11 +1325,32 @@ body.projection-page { height: 100dvh; overflow: hidden; background: #000 !impor
 
 /* Slide Studio: fixed preview, selected-song slides only, drag reorder */
 .st-main { overflow: hidden; padding: 14px 18px 16px; gap: 12px; }
-.st-live { flex: none; width: 100%; max-width: min(1100px, calc(100dvh * 1.15)); margin: 0 auto; }
+.st-live {
+  flex: none; width: 100%; max-width: min(840px, calc(100dvh * 1.15)); margin: 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-areas: "cur next" "cur controls"; column-gap: 14px; row-gap: 8px; align-items: start;
+}
+.st-previews { display: contents; }
+.st-preview-cur { grid-area: cur; }
+.st-preview-next { grid-area: next; }
+.st-livebar {
+  grid-area: controls; padding: 5px 6px 8px; gap: 4px 6px;
+  align-items: center; justify-content: flex-start;
+}
+.st-lb-group { gap: 3px; }
+.st-livebar .st-btn { min-height: 28px; padding: 0 8px; font-size: .66rem; gap: 3px; }
+.st-livebar .st-counter { min-width: 32px; font-size: .68rem; }
+.st-livebar .st-auto-status { font-size: .6rem; }
 .st-slides-wrap { flex: 1; min-height: 0; width: 100%; max-width: 1100px; margin: 0 auto; overflow: hidden; }
-.st-sec-head { flex: none; }
+.st-sec-head { flex: none; align-items: center; }
+.st-sec-actions { display: flex; align-items: center; gap: 4px; }
+.st-sec-actions .st-ico-btn { width: 32px; height: 32px; }
+.st-sec-actions .st-ico-btn svg { width: 15px; height: 15px; }
 #stSlideSections { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 8px; }
 .st-thumb { position: relative; gap: 0; padding: 5px; }
+/* Global button styling sets a pill radius. Keep the thumbnail square so its
+   keyboard focus outline stays a rounded rectangle around the slide. */
+.st-thumb-main { border-radius: 10px !important; }
 .st-thumb-main { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; gap: 3px; }
 .st-thumb-frame { -webkit-touch-callout: none; }
 .st-thumb-meta { min-height: 16px; gap: 4px; padding: 1px 2px 0; }
@@ -1331,7 +1359,7 @@ body.projection-page { height: 100dvh; overflow: hidden; background: #000 !impor
 .st-thumb-acts { justify-content: flex-end; gap: 0; padding-top: 0; }
 .st-thumb-acts .st-ico-btn { width: 30px; height: 30px; }
 .st-thumb-acts .st-ico-btn svg { width: 14px; height: 14px; }
-.st-thumb.is-dragging { opacity: .3; border-style: dashed; pointer-events: none; }
+.st-thumb.is-dragging { opacity: .6; border-style: dashed; border-color: var(--accent); background: var(--accent-glow); box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
 .st-thumb.drop-before::before,
 .st-thumb.drop-after::after {
   content: ''; position: absolute; top: 6px; bottom: 6px; z-index: 3; width: 4px;
@@ -1340,7 +1368,7 @@ body.projection-page { height: 100dvh; overflow: hidden; background: #000 !impor
 }
 .st-thumb.drop-before::before { left: -7px; }
 .st-thumb.drop-after::after { right: -7px; }
-.st-drag-ghost { position: fixed; z-index: 300; pointer-events: none; margin: 0; opacity: .95; box-shadow: 0 18px 40px rgba(0,0,0,.35); background: var(--card); }
+.st-drag-ghost { position: fixed; left: 0; top: 0; z-index: 300; pointer-events: none; margin: 0; opacity: .95; box-shadow: 0 18px 40px rgba(0,0,0,.35); background: var(--card); will-change: transform; }
 body.st-dragging { cursor: grabbing; user-select: none; }
 body.st-dragging .st-thumb-main,
 body.st-dragging .st-song-main { cursor: grabbing; }
@@ -1348,7 +1376,8 @@ body.st-dragging .st-song-main { cursor: grabbing; }
 
 @media (max-width: 640px) {
   .st-side { max-height: 24vh; }
-  .st-livebar { padding: 8px 10px 12px; gap: 6px 8px; }
+  .st-live { grid-template-columns: 1fr; grid-template-areas: "cur" "controls"; max-width: 100%; }
+  .st-livebar { padding: 6px 8px 9px; gap: 4px 6px; }
   .st-auto-status { display: none; }
   .st-sec-hint { display: none; }
   .st-thumb.drop-before::before,
