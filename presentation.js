@@ -135,11 +135,6 @@
     });
 
     overlay.addEventListener('click', function (e) {
-      // After Esc leaves full screen on the projector, one click fills it again.
-      if (state.fsExternal && !document.fullscreenElement) {
-        requestFs();
-        return;
-      }
       const actEl = e.target.closest ? e.target.closest('[data-pres-act]') : null;
       if (actEl && overlay.contains(actEl)) {
         handleAction(actEl.dataset.presAct);
@@ -922,10 +917,18 @@
     }
   }
   document.addEventListener('fullscreenchange', function () {
-    if (!state.active || !overlay || state.external) return;
+    if (!state.active || !overlay) return;
+    // Escape on the fullscreen output of the second screen ends the show.
+    // The browser may consume Escape before the page gets the key event, so
+    // treat leaving fullscreen on that output as the end of the presentation.
+    if (!document.fullscreenElement && state.fsExternal) {
+      fsExitPending = false;
+      endPresentation();
+      return;
+    }
+    if (state.external) return;
     if (document.fullscreenElement) { fsExitPending = false; return; }
     if (fsExitPending) { fsExitPending = false; return; }
-    if (state.fsExternal) return;
     // Losing fullscreen (for example when the presenter window takes focus)
     // must not end the show. The overlay stays open in windowed mode.
     if (resizeTimer) clearTimeout(resizeTimer);
@@ -1083,6 +1086,13 @@
   // ─── Global keyboard ───
   document.addEventListener('keydown', function (e) {
     if (!state.active) return;
+    // Escape on the second-screen output ends the show even when Slide
+    // Studio is the host of the show.
+    if (e.key === 'Escape' && state.fsExternal) {
+      e.preventDefault();
+      endPresentation();
+      return;
+    }
     // Slide Studio handles its own keys when it is the presenter view.
     if (state.host === 'studio') return;
     const t = e.target;

@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.99'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.100'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -471,6 +471,10 @@ async function fetchUpdateInfo() {
   };
   const latest = await fetchLatestJsonMeta();
   if (latest) consider(latest.version, latest);
+  // Native builds can only install the APK described by latest.json. The site
+  // version can be newer before its APK is published, so do not offer a
+  // native update that has no APK metadata yet.
+  if (isNativeUpdater() && latest) return { version: latest.version, meta: latest };
   const hosts = [
     'https://raw.githubusercontent.com/' + REPO + '/main/version.json',
     'https://labu.lengkhawm.online/version.json',
@@ -526,6 +530,7 @@ async function manualCheckUpdate() {
     if (!info) { setUpdateStatus('Could not check for updates. Try again.'); return; }
     const current = await runningVersion();
     if (compareVer(info.version, current) > 0) {
+      if (!info.meta) { setUpdateStatus('Update details are unavailable. Try again.'); return; }
       showUpdateBanner(info.version, info.meta);
       startInAppUpdate(info);
     } else {
@@ -539,7 +544,7 @@ async function manualCheckUpdate() {
 async function checkForUpdate() {
   if (!isNativeUpdater()) return;
   const info = await fetchUpdateInfo();
-  if (!info) return;
+  if (!info || !info.meta) return;
   // Compare against Android's view of the installed package, never the bundled string.
   if (compareVer(info.version, await runningVersion()) <= 0) return;
   // Download straight away, but minimized: a pill at the bottom shows the
