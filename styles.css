@@ -157,7 +157,7 @@ nav{position:sticky;top:0;z-index:100;background:var(--bg);border-bottom:1px sol
 #homeView.category-mode .home-head-desc:empty{display:none;}
 #homeView.category-mode #categoryGrid{width:100%;padding-bottom:0;}
 #homeView.category-mode .home-actions{display:none;}
-#homeView.category-mode.active{display:flex;flex-direction:column;justify-content:center;min-height:calc(100dvh - 80px - var(--sat,0px));}
+#homeView.category-mode.active{display:flex;flex-direction:column;justify-content:center;min-height:calc(100dvh - 81px - var(--sat,0px));}
 /* Home is one block: masthead + collection grid. Auto margins centre it when it
    fits and collapse to 0 when the grid is tall enough to scroll, so no card is
    ever clipped above the viewport. */
@@ -294,7 +294,7 @@ body[data-view="list"] #listFastScroll.on{display:block;pointer-events:auto;}
    lyrics scroll inside .song-scroll and that container is clipped at the footer's
    top edge, lyrics can never render, scroll, or disappear behind the footer — no
    padding hacks, no measurement needed. */
-#detailView{position:relative;height:calc(100dvh - 80px - var(--sat, 0px));overflow:hidden;background:var(--bg);z-index:1;}
+#detailView{position:relative;height:calc(100dvh - 81px - var(--sat, 0px));overflow:hidden;background:var(--bg);z-index:1;}
 /* ponytail: flex layout only while ACTIVE — an unconditional display:flex here (ID
    specificity) would override .view{display:none} and leave the lyric view rendered
    below the home page (the "empty space" on the front page, with lyrics visible in
@@ -710,7 +710,7 @@ body[data-view="list"] #listFastScroll.on{display:block;pointer-events:auto;}
 .find-replace-actions{display:flex;gap:0.75rem;flex-wrap:wrap;}
 
 /* ─── LOGIN ─── */
-.login-wrap{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 80px);padding:2rem;}
+.login-wrap{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 81px);padding:2rem;}
 .login-box{background:var(--card);border:1px solid var(--border);border-radius:26px;box-shadow:none;padding:2.5rem;width:100%;max-width:400px;animation:slideUp 0.3s ease-out;}
 .login-box h2{text-align:center;margin-bottom:0.5rem;font-size:1.3rem;}
 .login-box p{text-align:center;color:var(--text2);font-size:0.85rem;margin-bottom:1.5rem;}
@@ -1248,7 +1248,7 @@ body.edge-back #detailView .song-detail{box-shadow:-18px 0 48px rgba(0,0,0,.38);
   body[data-view="home"] nav .logo{visibility:hidden;pointer-events:none;}
   body[data-view="home"]:has(#homeView.category-mode) nav .logo{visibility:visible;pointer-events:auto;}
 
-  #homeView.home-root.active{display:flex;flex-direction:column;justify-content:flex-start;min-height:calc(100dvh - 80px - var(--sat,0px));padding-top:1.25rem;}
+  #homeView.home-root.active{display:flex;flex-direction:column;justify-content:flex-start;min-height:calc(100dvh - 81px - var(--sat,0px));padding-top:1.25rem;}
   #homeView.home-root:not(.home-error) .hero{display:none;}
   #homeView.home-root .home-brand{display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;isolation:isolate;width:100%;padding:1.25rem 2rem 1rem;}
   #homeView.home-root .home-brand .hb-halo{position:absolute;z-index:-1;top:-20px;left:50%;width:380px;height:380px;transform:translateX(-50%);background:radial-gradient(circle,rgba(39,75,159,.24) 0%,rgba(39,75,159,.07) 42%,transparent 66%);pointer-events:none;}
@@ -2499,7 +2499,7 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #homeView.home-root.active{
     display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-content:center;
     max-width:1400px;margin:0 auto;padding:3rem 3rem 3.5rem;
-    min-height:calc(100dvh - 80px - var(--sat,0px));row-gap:0;
+    min-height:calc(100dvh - 81px - var(--sat,0px));row-gap:0;
   }
   body:not(.native-app) #homeView.home-root .hero{display:none!important;}
   body:not(.native-app) #homeView.home-root .home-brand{
@@ -2612,7 +2612,7 @@ body[data-view="review"] nav{display:none;}
   body:not(.native-app) #homeView.home-root #homeActions .home-action:hover{color:var(--text);}
   body:not(.native-app) #homeView.home-root #homeActions .home-action-apk{background:none;color:var(--text3);}
   body:not(.native-app) #homeView.home-root #homeActions .home-action-apk:hover{color:var(--text);}
-  @media (min-width:1000px){
+  @media (min-width:900px){
     body:not(.native-app) #homeView.home-root.active{
       grid-template-rows:1fr auto;align-items:center;
       padding:3.5rem 4.5rem 4rem;
@@ -3675,4 +3675,49 @@ body.pe-dragging{user-select:none;-webkit-user-select:none;}
   }
   body:not(.native-app) #settingsView .settings-note{font-size:12.5px;color:var(--text3);padding:8px 0 0;}
   body:not(.native-app) #settingsView .settings-version{padding:14px 0 0;text-align:left;font-size:12.5px;color:var(--text3);}
+}
+
+/* Desktop home: spacing follows the window height so the first screen fits in
+   short desktop browser windows instead of needing a scroll. Tall windows keep
+   the original sizes (each clamp stops at its old value). */
+@media (min-width:900px){
+  body:not(.native-app) #homeView.home-root.active{
+    padding:clamp(.75rem,3.5vh,3.5rem) 4.5rem clamp(.75rem,4vh,4rem);
+  }
+  body:not(.native-app) #homeView.home-root .ns-solfa{
+    margin-bottom:clamp(.4rem,1.6vh,1.25rem);
+  }
+  body:not(.native-app) #homeView.home-root .ns-so{
+    font-size:clamp(1.25rem,min(2.4vw,3.6vh),2.35rem);
+  }
+  body:not(.native-app) #homeView.home-root .ns-title{
+    font-size:clamp(2.1rem,min(4.2vw,6.2vh),4.3rem);
+    margin-bottom:clamp(.4rem,1.6vh,1.1rem);
+  }
+  body:not(.native-app) #homeView.home-root .ns-search{
+    margin-top:clamp(.4rem,1.6vh,1.3rem);
+    min-height:clamp(36px,6.2vh,48px);
+    padding-top:clamp(6px,1.1vh,.7rem);
+    padding-bottom:clamp(6px,1.1vh,.7rem);
+  }
+  body:not(.native-app) #homeView.home-root #groupGrid .cat-card{
+    min-height:clamp(40px,7.4vh,76px);
+    padding-top:clamp(4px,1.2vh,1rem);
+    padding-bottom:clamp(4px,1.2vh,1rem);
+  }
+  body:not(.native-app) #homeView.home-root .studio-entry-wrap,
+  body:not(.native-app) #homeView.home-root #homeActions .home-action{
+    margin-top:clamp(.5rem,2.2vh,2rem);
+  }
+  body:not(.native-app) #homeView.home-root .studio-entry-wrap{
+    padding-top:clamp(.35rem,1.3vh,1.1rem);
+  }
+  body:not(.native-app) #homeView.home-root #homeActions .home-action{
+    padding-top:clamp(.5rem,1.7vh,1.55rem);
+    padding-bottom:clamp(.25rem,.6vh,.4rem);
+  }
+  body:not(.native-app) #homeView.home-root .studio-entry{
+    padding-top:clamp(.4rem,1vh,.7rem);
+    padding-bottom:clamp(.4rem,1vh,.7rem);
+  }
 }

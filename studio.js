@@ -1429,8 +1429,46 @@
     setTimeout(function () {
       if (!el.slideSections) return;
       const btn = el.slideSections.querySelector('.st-thumb[data-song="' + songUid + '"][data-idx="' + idx + '"] .st-thumb-main');
-      if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
+      if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} scrollThumbIntoView(btn); }
     }, 20);
+  }
+
+  // Keep the selected thumbnail visible inside its scroll container.
+  function scrollThumbIntoView(btn) {
+    if (!btn || !btn.getBoundingClientRect) return;
+    let box = btn.parentElement;
+    while (box && box !== document.body) {
+      const style = window.getComputedStyle(box);
+      if (box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(style.overflowY)) break;
+      box = box.parentElement;
+    }
+    if (!box || box === document.body) return;
+    const r = btn.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const pad = 12;
+    if (r.height >= b.height - pad * 2) {
+      // The thumbnail is taller than the list. Keep its top visible.
+      if (r.top < b.top + pad || r.bottom > b.bottom - pad) box.scrollTop += (r.top - (b.top + pad));
+      return;
+    }
+    if (r.top < b.top + pad) box.scrollTop -= (b.top + pad - r.top);
+    else if (r.bottom > b.bottom - pad) box.scrollTop += (r.bottom - (b.bottom - pad));
+  }
+
+  // Focus the selected slide so the arrow keys work as soon as Studio opens.
+  function focusSelectedSlide(delay) {
+    setTimeout(function () {
+      if (document.body.dataset.view !== 'studio' || !el.slideSections) return;
+      if (editor || settingsOpen || downloadOpen) return;
+      let btn = null;
+      if (selected) {
+        btn = el.slideSections.querySelector('.st-thumb[data-song="' + selected.songUid + '"][data-idx="' + selected.idx + '"] .st-thumb-main');
+      }
+      if (!btn) btn = el.slideSections.querySelector('.st-thumb-main');
+      if (!btn) return;
+      try { btn.focus({ preventScroll: true }); } catch (e) {}
+      scrollThumbIntoView(btn);
+    }, delay || 20);
   }
 
   // ─── Drag to reorder slides ───
@@ -2453,6 +2491,7 @@
     if (!built) buildDom();
     showStudioView(pushFlag);
     renderAll();
+    focusSelectedSlide(30);
   }
 
   function fitVisible() {

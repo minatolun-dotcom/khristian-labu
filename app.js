@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.97'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.99'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -2381,7 +2381,9 @@ function solfaHdUrl(src) {
   return SOLFA_HD_BASE + local.slice(local.lastIndexOf('/') + 1);
 }
 function solfaHdReady(src) { return !!_solfaHd.ready[src]; }
-function solfaDisplaySrc(src) { return solfaHdReady(src) ? solfaHdUrl(src) : safeSolfaSrc(src); }
+// Always start with the small bundled sheet. The HD copy is swapped in only
+// after it has fully loaded and decoded in the background.
+function solfaDisplaySrc(src) { return safeSolfaSrc(src); }
 // Only spend data on HD where it is cheap: skip Save-Data and 2G, where the
 // bundled 240 DPI sheet is already the better trade.
 function solfaHdAllowed() {
@@ -2431,10 +2433,21 @@ function applySolfaHd(src) {
     img.src = url;
   });
 }
+// Wait for the small sheet on screen to finish loading before fetching the HD
+// copy, so the fast image always appears first and never competes for bandwidth.
+function whenSolfaSheetShown(src) {
+  const img = document.getElementById('solfaSheetImg');
+  if (!img || img.dataset.sheetSrc !== src || img.complete) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => { img.removeEventListener('load', done); img.removeEventListener('error', done); resolve(); };
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
+  });
+}
 function upgradeSolfaSheet(src) {
   if (!src) return;
   if (solfaHdReady(src)) { applySolfaHd(src); return; }
-  loadSolfaHd(src).then(img => { if (img) applySolfaHd(src); });
+  whenSolfaSheetShown(src).then(() => loadSolfaHd(src)).then(img => { if (img) applySolfaHd(src); });
 }
 // Fetch the sheet the reader shows (or is about to show) once the UI settles.
 function warmSolfaHd(song) {
@@ -2813,6 +2826,36 @@ window.addEventListener('resize', syncPageFitLock);
 window.addEventListener('orientationchange', syncPageFitLock);
 window.addEventListener('load', syncPageFitLock);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', syncPageFitLock);
+// ponytail: on desktop web the settings sheet fits one window. When the browser
+// window is too short, scale the sheet down a little instead of adding a scroll.
+let _settingsFitRaf = 0;
+function syncSettingsFit() {
+  const view = document.getElementById('settingsView');
+  if (!view) return;
+  cancelAnimationFrame(_settingsFitRaf);
+  _settingsFitRaf = requestAnimationFrame(() => {
+    view.style.zoom = '';
+    if (document.body.classList.contains('native-app')) return;
+    if (!window.matchMedia('(min-width: 769px)').matches) return;
+    if (currentView !== 'settings' || !view.classList.contains('active')) return;
+    if (!('zoom' in view.style)) return;
+    const nav = document.querySelector('nav');
+    const navH = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect().height : 0;
+    const avail = window.innerHeight - navH - 1;
+    let z = 1;
+    view.style.zoom = '';
+    for (let i = 0; i < 4; i++) {
+      const h = view.getBoundingClientRect().height;
+      if (h <= avail) break;
+      z = Math.max(0.55, z * (avail / h));
+      view.style.zoom = String(z);
+      if (z <= 0.55) break;
+    }
+  });
+}
+window.addEventListener('resize', syncSettingsFit);
+window.addEventListener('orientationchange', syncSettingsFit);
+window.addEventListener('load', syncSettingsFit);
 function showView(v) {
   // Slide Studio is its own presenter view; leaving it ends its show.
   if (v !== 'studio' && window.LabuPresent && typeof window.LabuPresent.isStudioHost === 'function' && window.LabuPresent.isStudioHost()) {
@@ -2855,6 +2898,7 @@ function showView(v) {
   syncTabBar();
   scheduleListFastScroll();
   syncPageFitLock();
+  syncSettingsFit();
 }
 
 // ─── BOTTOM TAB BAR (phone navigation) ───
@@ -4069,7 +4113,6 @@ function openSong(song, dir) {
   // #songScroll instead.
   window.scrollTo(0, 0);
   renderSongDetail(song, dir);
-  warmSolfaHd(song);
   addRecent(song.id);
   recordOpen(song.id);
   // ponytail: only push history when entering detail from a list/search, NOT when
@@ -9006,6 +9049,7 @@ let accountListenersBound = false;
 let accountReturnPending = false;
 let _accountSyncTimer = null;
 let _accountSyncPromise = null;
+let _accountRetryMs = 0;
 
 function accountUserCache(u) {
   if (!u || typeof u.id !== 'string' || !u.id || u.id.length > 128) return null;
@@ -9430,7 +9474,7 @@ async function pushAccountSnapshot(payload, baseVersion, startedChanged, retry) 
   if (JSON.stringify(payload).length > 480000) throw new Error('LOCAL_TOO_LARGE');
   let saved;
   try {
-    saved = await accountReq('/api/account/sync', { body: { data: payload, baseVersion } });
+    saved = await accountReq('/api/account/sync', { body: { data: payload, baseVersion }, timeout: 25000 });
   } catch (e) {
     if (e && e.status === 409 && e.data && e.data.data && isValidBackup(e.data.data)) {
       const serverVersion = Number(e.data.version) || 0;
@@ -9466,13 +9510,35 @@ async function buildAccountSyncPayload() {
 async function accountSyncOnce(opts) {
   const startedChanged = localStorage.getItem(ACCOUNT_KEY_CHANGED) || '';
   try {
-    const remote = await accountReq('/api/account/sync');
+    const baseVer = Number(localStorage.getItem(ACCOUNT_KEY_VERSION) || 0);
+    // Pending changes go straight up with the known base version. If another
+    // device moved ahead, the Worker answers 409 with its snapshot and the
+    // conflict code below decides what to keep. This avoids a full download
+    // before every upload.
+    if (!opts.firstLink && accountDirtyNow() && baseVer > 0) {
+      const payload = await buildAccountSyncPayload();
+      const pushed = await pushAccountSnapshot(payload, baseVer, startedChanged, false);
+      if (pushed && pushed.conflictPulled) return true;
+      return true;
+    }
+    // Ask only for the version when this device is clean: the Worker answers
+    // with a tiny "unchanged" reply instead of sending the whole snapshot.
+    const remotePath = opts.firstLink ? '/api/account/sync' : ('/api/account/sync?version=' + baseVer);
+    const remote = await accountReq(remotePath, { timeout: 20000 });
     const remoteVersion = Number(remote && remote.version) || 0;
     const remoteData = remote && remote.data;
     const remoteAt = Number(remote && remote.updatedAt) || 0;
     const dirty = accountDirtyNow();
     const localVersion = Number(localStorage.getItem(ACCOUNT_KEY_VERSION) || 0);
     const localChanged = accountChangedAt();
+
+    if (!opts.firstLink && !dirty && remote && remote.unchanged && remoteVersion === localVersion) {
+      accountLastSyncAt = Date.now();
+      accountSyncState = 'synced';
+      accountError = '';
+      renderAccountCard();
+      return true;
+    }
 
     if (opts.firstLink) {
       if (!remoteData) {
@@ -9562,7 +9628,17 @@ async function syncAccount(opts) {
   accountError = '';
   renderAccountCard();
   _accountSyncPromise = accountSyncOnce(opts);
-  try { return await _accountSyncPromise; } finally { _accountSyncPromise = null; }
+  try {
+    const ok = await _accountSyncPromise;
+    if (ok) _accountRetryMs = 0;
+    else if (accountSignedIn && accountSyncState === 'error') {
+      // Retry after a short pause and back off, so a flaky connection recovers
+      // without hammering the server or waiting a full minute.
+      _accountRetryMs = Math.min(60000, _accountRetryMs ? _accountRetryMs * 2 : 5000);
+      scheduleAccountSync(_accountRetryMs);
+    }
+    return ok;
+  } finally { _accountSyncPromise = null; }
 }
 
 function scheduleAccountSync(delay) {

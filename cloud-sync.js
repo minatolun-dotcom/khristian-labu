@@ -158,7 +158,7 @@ async function cloudLoadLayer(force) {
     const fetched = [];
     let cursor = since;
     for (let guard = 0; guard < 200; guard++) {
-      const page = await cloudReq('/api/published-edits?since=' + cursor + '&limit=' + LAYER_PAGE);
+      const page = await cloudReq('/api/published-edits?since=' + cursor + '&limit=' + LAYER_PAGE, { timeout: 20000 });
       const rows = Array.isArray(page) ? page : [];
       fetched.push(...rows);
       if (rows.length < LAYER_PAGE) break;

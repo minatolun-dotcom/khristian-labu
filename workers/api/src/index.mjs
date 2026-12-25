@@ -684,16 +684,26 @@ async function handleAccountConfig() {
 
 async function handleAccountSyncGet(request) {
   const session = await requireUser(request);
-  const row = await env.DB.prepare(
-    'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+  const url = new URL(request.url);
+  const known = url.searchParams.has('version') ? Number(url.searchParams.get('version')) : -1;
+  const meta = await env.DB.prepare(
+    'SELECT version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
   ).bind(session.user.id).first();
-  if (!row) return json({ version: 0, data: null, updatedAt: null });
+  if (!meta) return json({ version: 0, data: null, updatedAt: null });
+  const version = Number(meta.version) || 0;
+  // Polling clients know their version: if nothing changed, answer small.
+  if (Number.isFinite(known) && known === version) {
+    return json({ version, data: null, updatedAt: Number(meta.updated_at) || null, unchanged: true });
+  }
+  const row = await env.DB.prepare(
+    'SELECT data FROM user_sync WHERE user_id = ? LIMIT 1',
+  ).bind(session.user.id).first();
   let data = null;
-  try { data = JSON.parse(row.data); } catch { data = null; }
+  try { data = row ? JSON.parse(row.data) : null; } catch { data = null; }
   return json({
-    version: Number(row.version) || 0,
+    version,
     data,
-    updatedAt: Number(row.updated_at) || null,
+    updatedAt: Number(meta.updated_at) || null,
   });
 }
 
@@ -709,17 +719,20 @@ async function handleAccountSyncSave(request) {
     ? Number(body.baseVersion) : 0;
   const now = nowMs();
   let existing = await env.DB.prepare(
-    'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+    'SELECT version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
   ).bind(userId).first();
 
-  const conflict = async row => {
+  const conflict = async () => {
+    const row = await env.DB.prepare(
+      'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+    ).bind(userId).first();
     let current = null;
-    try { current = JSON.parse(row.data); } catch { current = null; }
+    try { current = row ? JSON.parse(row.data) : null; } catch { current = null; }
     return json({
       error: 'sync conflict',
-      version: Number(row.version) || 0,
+      version: Number(row?.version) || 0,
       data: current,
-      updatedAt: Number(row.updated_at) || null,
+      updatedAt: Number(row?.updated_at) || null,
     }, 409);
   };
 
@@ -729,22 +742,22 @@ async function handleAccountSyncSave(request) {
     ).bind(userId, text, now).run();
     if (Number(inserted.meta?.changes) === 1) return json({ version: 1, updatedAt: now });
     existing = await env.DB.prepare(
-      'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+      'SELECT version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
     ).bind(userId).first();
     if (!existing) throw new HttpError(409, 'sync could not be saved');
   }
 
-  if (Number(existing.version) !== baseVersion) return conflict(existing);
+  if (Number(existing.version) !== baseVersion) return conflict();
   const next = Number(existing.version) + 1;
   const updated = await env.DB.prepare(
     'UPDATE user_sync SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND version = ?',
   ).bind(text, next, now, userId, Number(existing.version)).run();
   if (Number(updated.meta?.changes) !== 1) {
     const raced = await env.DB.prepare(
-      'SELECT data, version, updated_at FROM user_sync WHERE user_id = ? LIMIT 1',
+      'SELECT version FROM user_sync WHERE user_id = ? LIMIT 1',
     ).bind(userId).first();
     if (!raced) throw new HttpError(409, 'sync could not be saved');
-    return conflict(raced);
+    return conflict();
   }
   return json({ version: next, updatedAt: now });
 }
