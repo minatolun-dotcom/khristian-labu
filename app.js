@@ -7,7 +7,7 @@ function dataQuery() {
   if (CORPUS_HASH) parts.push('h=' + encodeURIComponent(CORPUS_HASH));
   return parts.length ? '?' + parts.join('&') : '';
 }
-const APP_VERSION = '1.5.96'; // ponytail: bump on release so the update checker can compare
+const APP_VERSION = '1.5.97'; // ponytail: bump on release so the update checker can compare
 const REPO = 'minatolun-dotcom/khristian-labu'; // ponytail: single source for update-check URLs
 const LATEST_JSON = 'https://dl.labu.lengkhawm.online/latest.json';
 let latestUpdate = null;
@@ -5291,6 +5291,7 @@ function readerMenuHTML(song) {
     '<button type="button" class="fab-item" data-action="'+action+'" role="menuitem">'
     + '<span class="fi-label">'+label+'</span><span class="fi-ic">'+icon+'</span></button>';
   rows.push(row('present', c('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><polygon points="10 8 15 10 10 12"/>'), 'Present slides'));
+  rows.push(row('download', c('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'), 'Download slides'));
   rows.push(row('edit', editSvg, 'Edit song'));
   rows.push(row('chords', c('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'), chordChartFor(song) ? 'Edit chords' : 'Add chords'));
   rows.push(row('playlist', plusSvg, 'Add to playlist'));
@@ -5308,6 +5309,12 @@ function openSlideshow(song) {
   const bookLabel = song.catName || (key ? bookName(key) : '');
   window.LabuPresent.start(song, bookLabel);
 }
+function openSlideshowDownload(song) {
+  if (!song || !window.LabuStudio || typeof window.LabuStudio.openDownloadForSong !== 'function') return;
+  const key = songBookKey(song) || currentCat;
+  const bookLabel = song.catName || (key ? bookName(key) : '');
+  window.LabuStudio.openDownloadForSong(song, bookLabel);
+}
 function renderReaderMenu(song) {
   const m = document.getElementById('waMenu');
   if (!m) return;
@@ -5320,6 +5327,7 @@ function renderReaderMenu(song) {
       closeWaMenu();
       switch (btn.dataset.action) {
         case 'present': openSlideshow(s); break;
+        case 'download': openSlideshowDownload(s); break;
         case 'edit': openEditModal(s.id); break;
         case 'chords': openChordEditor(); break;
         case 'playlist': _playlistModalSongId = s.id; openPlaylistChooser(s.id); break;

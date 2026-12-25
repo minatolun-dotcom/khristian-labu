@@ -45,7 +45,8 @@
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/share": "^8.0.1",
     "@capacitor/status-bar": "^8.0.3",
-    "better-auth": "^1.7.27"
+    "better-auth": "^1.7.27",
+    "pptxgenjs": "^4.0.1"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",

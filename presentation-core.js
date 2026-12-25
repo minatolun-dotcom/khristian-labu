@@ -388,6 +388,313 @@
     el.style.setProperty('--pres-chorus-style', s.chorusItalic ? 'italic' : 'normal');
   }
 
+  // ─── Slide export (PNG images + PowerPoint) ───
+  // Slides are drawn directly on a canvas at a fixed 16:9 size, so downloads
+  // match the projector without depending on html2canvas or print CSS.
+  const EXPORT_W = 1920;
+  const EXPORT_H = 1080;
+
+  function canvasFont(weight, italic, px, css) {
+    return (italic ? 'italic ' : '') + String(weight || 400) + ' ' + Math.max(1, px) + 'px ' + css;
+  }
+
+  function setLetterSpacing(ctx, px) {
+    try { ctx.letterSpacing = px ? px + 'px' : '0px'; } catch (e) {}
+  }
+
+  function roundedRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function breakLongWord(ctx, word, maxWidth) {
+    const out = [];
+    let part = '';
+    for (let i = 0; i < word.length; i++) {
+      const test = part + word[i];
+      if (part && ctx.measureText(test).width > maxWidth) {
+        out.push(part);
+        part = word[i];
+      } else {
+        part = test;
+      }
+    }
+    if (part) out.push(part);
+    return out.length ? out : [''];
+  }
+
+  // Wrap one line of text to the slide's content width.
+  function wrapLine(ctx, text, maxWidth) {
+    const str = String(text == null ? '' : text).trim();
+    if (!str) return [''];
+    const words = str.split(/\s+/);
+    const lines = [];
+    let cur = '';
+    words.forEach(function (word) {
+      const test = cur ? cur + ' ' + word : word;
+      if (cur && ctx.measureText(test).width > maxWidth) {
+        lines.push(cur);
+        cur = word;
+      } else {
+        cur = test;
+      }
+      if (ctx.measureText(cur).width > maxWidth) {
+        const parts = breakLongWord(ctx, cur, maxWidth);
+        while (parts.length > 1) lines.push(parts.shift());
+        cur = parts[0] || '';
+      }
+    });
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [''];
+  }
+
+  function loadExportFonts(slide, s) {
+    if (typeof document === 'undefined' || !document.fonts) return Promise.resolve();
+    const jobs = [];
+    function add(fontId, weight, italic) {
+      const f = FONTS[fontId] || FONTS.times;
+      const family = f.css.split(',')[0].trim();
+      try {
+        const job = document.fonts.load((italic ? 'italic ' : '') + weight + ' 100px ' + family, 'Aa');
+        if (job && job.catch) job.catch(function () {});
+        jobs.push(job);
+      } catch (e) {}
+    }
+    if (slide.kind === 'title') {
+      add(s.titleFont, s.titleBold ? 700 : 400, s.titleItalic);
+      if (slide.subtitle) add(s.subFont, s.subBold ? 700 : 400, s.subItalic);
+    } else {
+      add(s.bodyFont, 700, false);
+      add(s.bodyFont, s.bodyBold ? 700 : 400, slide.type === 'c' ? s.chorusItalic : s.bodyItalic);
+    }
+    return Promise.all(jobs).catch(function () {});
+  }
+
+  function drawTitleSlide(ctx, slide, s, W, H, pu, fit) {
+    const maxW = W - 12 * pu;
+    const cx = W / 2;
+    const titleCss = (FONTS[s.titleFont] || FONTS.times).css;
+    const titlePx = pu * s.titleSize * fit;
+    const titleWeight = s.titleBold ? 700 : 400;
+    const titleLh = titlePx * 1.12;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = s.text;
+    ctx.globalAlpha = 1;
+    ctx.font = canvasFont(titleWeight, s.titleItalic, titlePx, titleCss);
+    const titleLines = wrapLine(ctx, slide.title || '', maxW);
+
+    let subLines = [];
+    let subPx = 0;
+    let subLh = 0;
+    let subGap = 0;
+    let subCss = '';
+    let subWeight = 400;
+    if (slide.subtitle) {
+      subCss = (FONTS[s.subFont] || FONTS.times).css;
+      subWeight = s.subBold ? 700 : 400;
+      subPx = pu * s.subSize;
+      subLh = subPx * 1.35;
+      subGap = 2.4 * pu;
+      ctx.font = canvasFont(subWeight, s.subItalic, subPx, subCss);
+      subLines = wrapLine(ctx, slide.subtitle, maxW);
+    }
+    const total = titleLines.length * titleLh + (subLines.length ? subGap + subLines.length * subLh : 0);
+    let y = (H - total) / 2;
+    ctx.font = canvasFont(titleWeight, s.titleItalic, titlePx, titleCss);
+    titleLines.forEach(function (line) {
+      if (line) ctx.fillText(line, cx, y + titleLh / 2);
+      y += titleLh;
+    });
+    if (subLines.length) {
+      y += subGap;
+      ctx.font = canvasFont(subWeight, s.subItalic, subPx, subCss);
+      ctx.globalAlpha = 0.88;
+      subLines.forEach(function (line) {
+        if (line) ctx.fillText(line, cx, y + subLh / 2);
+        y += subLh;
+      });
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawStanzaSlide(ctx, slide, s, W, H, pu, fit) {
+    const maxW = W - 12 * pu;
+    const cx = W / 2;
+    const bodyCss = (FONTS[s.bodyFont] || FONTS.archivo).css;
+    const ink = s.text;
+    const labelPx = 2.05 * pu;
+    const labelWeight = 700;
+    const badgeSize = 5.2 * pu;
+    const badgeGap = 2.2 * pu;
+    const labelGap = 2.4 * pu;
+    const pillPadX = 2.4 * pu;
+    const pillPadY = 0.7 * pu;
+    const pillRadius = 1.3 * pu;
+    let labelKind = '';
+    let labelText = '';
+    let verseNo = 0;
+    if (slide.type === 'v') {
+      verseNo = slide.verse;
+      if (!verseNo) {
+        const m = /^Verse\s+(\d+)$/.exec(slide.label || '');
+        if (m) verseNo = m[1];
+      }
+    }
+    if (slide.type === 'v' && verseNo) {
+      labelKind = 'badge';
+    } else if (slide.label) {
+      labelKind = slide.type === 'c' ? 'chorus' : 'plain';
+      labelText = String(slide.label).toUpperCase();
+    }
+
+    let labelH = 0;
+    let labelAdvance = 0;
+    let pillW = 0;
+    let pillH = 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 1;
+
+    if (labelKind === 'badge') {
+      labelH = badgeSize;
+      labelAdvance = badgeSize + badgeGap;
+    } else if (labelKind === 'chorus') {
+      setLetterSpacing(ctx, 0.14 * labelPx);
+      ctx.font = canvasFont(labelWeight, false, labelPx, bodyCss);
+      pillW = ctx.measureText(labelText).width + pillPadX * 2;
+      pillH = labelPx * 1.1 + pillPadY * 2;
+      labelH = pillH;
+      labelAdvance = pillH + badgeGap;
+    } else if (labelKind === 'plain') {
+      setLetterSpacing(ctx, 0.16 * labelPx);
+      ctx.font = canvasFont(labelWeight, false, labelPx, bodyCss);
+      labelH = labelPx * 1.1;
+      labelAdvance = labelH + labelGap;
+    }
+    setLetterSpacing(ctx, 0);
+
+    const linePx = pu * s.bodySize * fit;
+    const lineLh = linePx * 1.28;
+    const italic = slide.type === 'c' ? s.chorusItalic : s.bodyItalic;
+    ctx.font = canvasFont(s.bodyBold ? 700 : 400, italic, linePx, bodyCss);
+    const outLines = [];
+    (slide.lines || []).forEach(function (raw) {
+      wrapLine(ctx, raw, maxW).forEach(function (l) { outLines.push(l); });
+    });
+    if (!outLines.length) outLines.push('');
+
+    const total = labelAdvance + outLines.length * lineLh;
+    let y = (H - total) / 2;
+    const top = y;
+
+    if (labelKind === 'badge') {
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(cx, top + badgeSize / 2, badgeSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = s.bg;
+      ctx.font = canvasFont(700, false, 2.9 * pu, bodyCss);
+      ctx.fillText(String(verseNo), cx, top + badgeSize / 2);
+      ctx.fillStyle = ink;
+    } else if (labelKind === 'chorus') {
+      ctx.fillStyle = ink;
+      roundedRect(ctx, cx - pillW / 2, top, pillW, pillH, pillRadius);
+      ctx.fill();
+      ctx.fillStyle = s.bg;
+      setLetterSpacing(ctx, 0.14 * labelPx);
+      ctx.font = canvasFont(labelWeight, false, labelPx, bodyCss);
+      ctx.fillText(labelText, cx, top + pillH / 2);
+      setLetterSpacing(ctx, 0);
+      ctx.fillStyle = ink;
+    } else if (labelKind === 'plain') {
+      ctx.fillStyle = s.accent;
+      setLetterSpacing(ctx, 0.16 * labelPx);
+      ctx.font = canvasFont(labelWeight, false, labelPx, bodyCss);
+      ctx.fillText(labelText, cx, top + labelH / 2);
+      setLetterSpacing(ctx, 0);
+      ctx.fillStyle = ink;
+    }
+    y += labelAdvance;
+    ctx.font = canvasFont(s.bodyBold ? 700 : 400, italic, linePx, bodyCss);
+    ctx.fillStyle = ink;
+    outLines.forEach(function (line) {
+      if (line) ctx.fillText(line, cx, y + lineLh / 2);
+      y += lineLh;
+    });
+  }
+
+  async function renderSlideCanvas(slide, settings, opts) {
+    if (!slide) throw new Error('Missing slide');
+    if (typeof document === 'undefined') throw new Error('Export needs a browser');
+    const s = sanitize(settings || {});
+    const width = Math.max(320, Math.round(Number(opts && opts.width) || EXPORT_W));
+    const height = Math.max(180, Math.round(Number(opts && opts.height) || EXPORT_H));
+    await loadExportFonts(slide, s);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas is not available');
+    ctx.fillStyle = s.bg;
+    ctx.fillRect(0, 0, width, height);
+    const pu = Math.min(width / 100, height * 1.8 / 100);
+    const fit = fitFactor(slide, s, { w: width, h: height });
+    setLetterSpacing(ctx, 0);
+    if (slide.kind === 'title') drawTitleSlide(ctx, slide, s, width, height, pu, fit);
+    else drawStanzaSlide(ctx, slide, s, width, height, pu, fit);
+    return canvas;
+  }
+
+  let pptxLoading = null;
+  function loadPptxLibrary() {
+    if (typeof window === 'undefined') return Promise.reject(new Error('PowerPoint export needs a browser'));
+    if (window.PptxGenJS) return Promise.resolve();
+    if (pptxLoading) return pptxLoading;
+    pptxLoading = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'assets/vendor/pptxgen.bundle.js';
+      script.async = true;
+      script.onload = function () {
+        if (window.PptxGenJS) resolve();
+        else { pptxLoading = null; reject(new Error('PowerPoint library did not start')); }
+      };
+      script.onerror = function () {
+        pptxLoading = null;
+        reject(new Error('Could not load the PowerPoint library'));
+      };
+      document.head.appendChild(script);
+    });
+    return pptxLoading;
+  }
+
+  // Each slide becomes a full-size PNG on its own PowerPoint slide (16:9),
+  // so the downloaded deck keeps the exact look of the app.
+  async function buildPptxBase64(slides, settings, meta) {
+    const list = Array.isArray(slides) ? slides : [];
+    if (!list.length) throw new Error('No slides to export');
+    await loadPptxLibrary();
+    const pptx = new window.PptxGenJS();
+    pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in, 16:9
+    pptx.title = String((meta && meta.title) || 'Slides').slice(0, 120);
+    pptx.author = 'Khristian Labu';
+    for (let i = 0; i < list.length; i++) {
+      const canvas = await renderSlideCanvas(list[i], settings, { width: EXPORT_W, height: EXPORT_H });
+      const data = canvas.toDataURL('image/png');
+      const s = pptx.addSlide();
+      s.addImage({ data: data, x: 0, y: 0, w: 13.333, h: 7.5 });
+    }
+    const out = await pptx.write({ outputType: 'base64' });
+    return String(out || '');
+  }
+
   // ─── Settings form ───
   function fontOptions(selected) {
     return Object.keys(FONTS).map(function (id) {
@@ -590,6 +897,10 @@
     slideHTML: slideHTML,
     applySlideVars: applySlideVars,
     fitFactor: fitFactor,
+    renderSlideCanvas: renderSlideCanvas,
+    buildPptxBase64: buildPptxBase64,
+    EXPORT_WIDTH: EXPORT_W,
+    EXPORT_HEIGHT: EXPORT_H,
     settingsHTML: settingsHTML,
     applySettingsForm: applySettingsForm,
     bindSettings: bindSettings,

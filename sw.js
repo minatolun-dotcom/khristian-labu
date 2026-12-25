@@ -1,6 +1,6 @@
 // Khristian Labu service worker — app shell + offline support.
 // ponytail: cache name is tied to DATA_VERSION; bump both together so data updates propagate.
-const CACHE = 'labu-v231';
+const CACHE = 'labu-v232';
 const SHELL = ['./', 'index.html', 'app.js', 'cloud-sync.js', 'styles.css',
   'presentation.css', 'presentation-core.js', 'presentation.js', 'presenter.html', 'presenter.js',
   'projection.html', 'projection.js', 'studio.js',
@@ -11,7 +11,7 @@ const SHELL = ['./', 'index.html', 'app.js', 'cloud-sync.js', 'styles.css',
   'assets/fonts/literata-400.woff2', 'assets/fonts/lora-400.woff2', 'assets/fonts/merriweather-400.woff2',
   'assets/fonts/sourceserif-400.woff2', 'assets/fonts/crimson-400.woff2', 'assets/fonts/ebgaramond-400.woff2',
   'assets/fonts/librebaskerville-400.woff2', 'assets/fonts/newsreader-400.woff2', 'assets/fonts/spectral-400.woff2',
-  'assets/fonts/alegreya-400.woff2', 'assets/vendor/html2canvas.min.js'];
+  'assets/fonts/alegreya-400.woff2', 'assets/vendor/html2canvas.min.js', 'assets/vendor/pptxgen.bundle.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

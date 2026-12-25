@@ -26,6 +26,7 @@
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   };
 
@@ -45,6 +46,9 @@
   let liveTick = null;
   let editor = null;
   let settingsOpen = false;
+  let downloadOpen = false;
+  let downloading = false;
+  let downloadCtx = null;
   let built = false;
   let bus = null;
   let resizeTimer = null;
@@ -246,6 +250,7 @@
       +     '</div>'
       +     '<div class="st-top-right">'
       +       '<span class="st-pill" id="stScreenPill">1 screen</span>'
+      +       '<button type="button" class="st-btn" id="stDownloadBtn" data-st-act="download">' + IC.download + '<span>Download</span></button>'
       +       '<button type="button" class="st-btn" id="stSettingsBtn" data-st-act="settings" aria-expanded="false">' + IC.settings + '<span>Style</span></button>'
       +       '<button type="button" class="st-btn primary" id="stStartBtn" data-st-act="start">Start show</button>'
       +     '</div>'
@@ -447,6 +452,7 @@
     });
 
     built = true;
+    buildDownloadDialog();
   }
 
   function showToast(msg) {
@@ -1078,6 +1084,7 @@
         break;
       case 'settings': openSettings(); break;
       case 'close-settings': closeSettings(); break;
+      case 'download': openDownload(); break;
       case 'start':
         if (isOurLive()) endShow(); else startShow();
         break;
@@ -1802,6 +1809,359 @@
     renderAll();
   }
 
+  // ─── Download (PNG images + PowerPoint, one file per song) ───
+  function buildDownloadDialog() {
+    if (document.getElementById('stDlOverlay')) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'st-dl-overlay';
+    wrap.id = 'stDlOverlay';
+    wrap.hidden = true;
+    wrap.innerHTML = '<div class="st-dl-backdrop" id="stDlBackdrop"></div>'
+      + '<div class="st-dl" id="stDlDialog" role="dialog" aria-modal="true" aria-labelledby="stDlHeading">'
+      +   '<div class="st-editor-head"><h2 id="stDlHeading">Download slides</h2><button type="button" class="st-ico-btn" id="stDlClose" aria-label="Close download">' + IC.close + '</button></div>'
+      +   '<div class="st-editor-body">'
+      +     '<p class="st-dl-style">Uses your current Slide style settings.</p>'
+      +     '<fieldset class="st-dl-group">'
+      +       '<legend>File type</legend>'
+      +       '<label class="st-dl-opt"><input type="radio" name="stDlFormat" value="pptx" checked><span><strong>PowerPoint</strong><em>.pptx — one file for each song</em></span></label>'
+      +       '<label class="st-dl-opt"><input type="radio" name="stDlFormat" value="png"><span><strong>PNG images</strong><em>One image for each slide</em></span></label>'
+      +     '</fieldset>'
+      +     '<fieldset class="st-dl-group" id="stDlScopeGroup">'
+      +       '<legend>What to download</legend>'
+      +       '<label class="st-dl-opt"><input type="radio" name="stDlScope" value="slide"><span><strong>This slide</strong></span></label>'
+      +       '<label class="st-dl-opt"><input type="radio" name="stDlScope" value="song" checked><span><strong>This song</strong><em id="stDlSongMeta"></em></span></label>'
+      +       '<label class="st-dl-opt"><input type="radio" name="stDlScope" value="event"><span><strong>All songs in this event</strong><em id="stDlEventMeta"></em></span></label>'
+      +     '</fieldset>'
+      +     '<p class="st-dl-note" id="stDlNote"></p>'
+      +     '<p class="st-dl-status" id="stDlStatus" role="status" aria-live="polite"></p>'
+      +   '</div>'
+      +   '<div class="st-editor-foot">'
+      +     '<span class="st-spacer"></span>'
+      +     '<button type="button" class="st-btn" id="stDlCancel">Cancel</button>'
+      +     '<button type="button" class="st-btn primary" id="stDlGo">Download</button>'
+      +   '</div>'
+      + '</div>';
+    document.body.appendChild(wrap);
+    el.dlOverlay = wrap;
+    el.dlDialog = wrap.querySelector('#stDlDialog');
+    el.dlClose = wrap.querySelector('#stDlClose');
+    el.dlCancel = wrap.querySelector('#stDlCancel');
+    el.dlGo = wrap.querySelector('#stDlGo');
+    el.dlNote = wrap.querySelector('#stDlNote');
+    el.dlStatus = wrap.querySelector('#stDlStatus');
+    el.dlScopeGroup = wrap.querySelector('#stDlScopeGroup');
+    el.dlSongMeta = wrap.querySelector('#stDlSongMeta');
+    el.dlEventMeta = wrap.querySelector('#stDlEventMeta');
+
+    wrap.addEventListener('click', function (e) {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t === wrap || t.closest('#stDlBackdrop') || t.closest('#stDlClose') || t.closest('#stDlCancel')) {
+        closeDownload();
+        return;
+      }
+      if (t.closest('#stDlGo')) runDownload();
+    });
+    wrap.addEventListener('change', function (e) {
+      const input = e.target && e.target.closest ? e.target.closest('input[name="stDlFormat"], input[name="stDlScope"]') : null;
+      if (input) updateDownloadNote();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && downloadOpen && !downloading) { e.preventDefault(); closeDownload(); }
+    });
+  }
+
+  function checkedRadio(name) {
+    const input = el.dlOverlay && el.dlOverlay.querySelector('input[name="' + name + '"]:checked');
+    return input ? input.value : '';
+  }
+
+  function currentDownloadSong() {
+    if (downloadCtx && downloadCtx.mode === 'song') return downloadCtx.song;
+    let song = selected ? findSong(selected.songUid) : null;
+    if (!song) song = findSong(activeSongUid);
+    if (!song) song = event.songs[0] || null;
+    return song;
+  }
+
+  function updateDownloadNote() {
+    if (!el.dlNote || !downloadCtx) return;
+    const format = checkedRadio('stDlFormat') || 'pptx';
+    const isSongPage = downloadCtx.mode === 'song';
+    const scope = isSongPage ? 'song' : (checkedRadio('stDlScope') || 'song');
+    const song = currentDownloadSong();
+    const songSlides = song ? song.slides.length : 0;
+    let note = '';
+    let files = 1;
+    if (format === 'pptx') {
+      if (scope === 'slide') {
+        note = 'One PowerPoint file (.pptx) with this slide.';
+      } else if (scope === 'song') {
+        note = 'One PowerPoint file (.pptx) with ' + songSlides + ' slide' + (songSlides === 1 ? '' : 's') + '.';
+      } else {
+        files = event.songs.length;
+        note = files + ' separate PowerPoint files (.pptx) — one file for each song. Songs are not combined.';
+      }
+    } else {
+      if (scope === 'slide') {
+        note = 'This slide as one PNG image (' + Core.EXPORT_WIDTH + ' × ' + Core.EXPORT_HEIGHT + ').';
+      } else if (scope === 'song') {
+        files = songSlides;
+        note = files + ' separate PNG image' + (files === 1 ? '' : 's') + ' — one image for each slide.';
+      } else {
+        files = event.songs.reduce(function (sum, item) { return sum + item.slides.length; }, 0);
+        note = files + ' separate PNG images — one image for each slide. Songs are not combined.';
+      }
+    }
+    if (files > 1) {
+      note += isNative()
+        ? ' Your phone will open a share sheet.'
+        : ' Your browser may ask to allow multiple downloads.';
+    }
+    el.dlNote.textContent = note;
+  }
+
+  function fillDownloadDialog() {
+    if (!downloadCtx || !el.dlOverlay) return;
+    const isSongPage = downloadCtx.mode === 'song';
+    el.dlScopeGroup.hidden = isSongPage;
+    if (!checkedRadio('stDlFormat')) {
+      const pptx = el.dlOverlay.querySelector('input[name="stDlFormat"][value="pptx"]');
+      if (pptx) pptx.checked = true;
+    }
+    if (isSongPage) {
+      const radio = el.dlOverlay.querySelector('input[name="stDlScope"][value="song"]');
+      if (radio) radio.checked = true;
+      const count = downloadCtx.song.slides.length;
+      el.dlSongMeta.textContent = count + ' slide' + (count === 1 ? '' : 's');
+    } else {
+      ensureSelection();
+      const song = currentDownloadSong();
+      const count = song ? song.slides.length : 0;
+      el.dlSongMeta.textContent = count + ' slide' + (count === 1 ? '' : 's');
+      const songs = event.songs.length;
+      el.dlEventMeta.textContent = songs + ' song' + (songs === 1 ? '' : 's') + ' · one file for each song';
+      const slideRadio = el.dlOverlay.querySelector('input[name="stDlScope"][value="slide"]');
+      if (slideRadio) slideRadio.disabled = !(song && song.slides.length);
+    }
+    el.dlStatus.textContent = '';
+    updateDownloadNote();
+  }
+
+  function openDownload() {
+    if (downloading) return;
+    if (!event.songs.length) { showToast('Add a song to the event first.'); return; }
+    ensureSelection();
+    downloadCtx = { mode: 'studio' };
+    fillDownloadDialog();
+    downloadOpen = true;
+    el.dlOverlay.hidden = false;
+    setTimeout(function () { try { el.dlGo.focus(); } catch (e) {} }, 30);
+  }
+
+  function openDownloadForSong(song, bookLabel) {
+    if (!song || downloading || !Core) return;
+    if (!built) buildDom();
+    buildDownloadDialog();
+    let slides = [];
+    try { slides = Core.buildSlides(song, bookLabel || ''); } catch (e) { slides = []; }
+    slides = slides.map(function (s) { return normalizeSlide(s); }).filter(Boolean);
+    if (!slides.length) { showToast('This song has no lyrics to show.'); return; }
+    downloadCtx = {
+      mode: 'song',
+      song: {
+        uid: 'song-page',
+        title: String(song.title || 'Untitled'),
+        number: song.number != null ? String(song.number) : '',
+        bookLabel: String(bookLabel || ''),
+        slides: slides,
+      },
+    };
+    fillDownloadDialog();
+    downloadOpen = true;
+    el.dlOverlay.hidden = false;
+    setTimeout(function () { try { el.dlGo.focus(); } catch (e) {} }, 30);
+  }
+
+  function closeDownload() {
+    if (downloading || !downloadOpen) return;
+    downloadOpen = false;
+    downloadCtx = null;
+    if (el.dlOverlay) el.dlOverlay.hidden = true;
+    if (el.dlStatus) el.dlStatus.textContent = '';
+  }
+
+  function safeFileName(name) {
+    const clean = String(name == null ? '' : name)
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    return clean || 'slides';
+  }
+
+  function songFileBase(song) {
+    const num = songNumberOf(song);
+    const title = song && song.title ? song.title : 'Untitled';
+    return safeFileName((num ? 'No. ' + num + ' - ' : '') + title);
+  }
+
+  function base64ToBlob(b64, mime) {
+    const bin = atob(String(b64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result).split(',')[1] || ''); };
+      reader.onerror = function () { reject(reader.error || new Error('Could not read file')); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function canvasToBlob(canvas) {
+    return new Promise(function (resolve, reject) {
+      if (canvas.toBlob) {
+        canvas.toBlob(function (blob) {
+          if (blob) resolve(blob);
+          else reject(new Error('Could not encode the image'));
+        }, 'image/png');
+        return;
+      }
+      try {
+        const data = String(canvas.toDataURL('image/png')).split(',')[1] || '';
+        resolve(base64ToBlob(data, 'image/png'));
+      } catch (e) { reject(e); }
+    });
+  }
+
+  async function deliverFiles(files) {
+    if (!files.length) return;
+    if (isNative()) {
+      const fs = window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+      const share = window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
+      if (fs && share) {
+        const stamp = Date.now();
+        const paths = [];
+        try {
+          for (let i = 0; i < files.length; i++) {
+            const safe = files[i].name.replace(/[^\w.\-]+/g, '_').slice(-80);
+            const path = 'labu-' + stamp + '-' + i + '-' + safe;
+            await fs.writeFile({ path: path, data: await blobToBase64(files[i].blob), directory: 'CACHE', recursive: true });
+            paths.push(path);
+          }
+          const uris = [];
+          for (let i = 0; i < paths.length; i++) {
+            const got = await fs.getUri({ path: paths[i], directory: 'CACHE' });
+            uris.push(got.uri);
+          }
+          await share.share({ title: 'Slides', files: uris, dialogTitle: 'Save or share slides' });
+        } finally {
+          for (let i = 0; i < paths.length; i++) {
+            try { await fs.deleteFile({ path: paths[i], directory: 'CACHE' }); } catch (e) {}
+          }
+        }
+        return;
+      }
+    }
+    for (let i = 0; i < files.length; i++) {
+      const url = URL.createObjectURL(files[i].blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = files[i].name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout((function (u) { return function () { URL.revokeObjectURL(u); }; })(url), 60000);
+      if (i < files.length - 1) {
+        await new Promise(function (resolve) { setTimeout(resolve, 350); });
+      }
+    }
+  }
+
+  async function runDownload() {
+    if (downloading || !downloadCtx) return;
+    const format = checkedRadio('stDlFormat') || 'pptx';
+    const isSongPage = downloadCtx.mode === 'song';
+    const scope = isSongPage ? 'song' : (checkedRadio('stDlScope') || 'song');
+    const tasks = [];
+    if (isSongPage) {
+      tasks.push({ song: downloadCtx.song, slides: downloadCtx.song.slides.slice(), prefix: '' });
+    } else {
+      ensureSelection();
+      const song = currentDownloadSong();
+      if (!song) { showToast('Add a song to the event first.'); return; }
+      if (scope === 'slide') {
+        const idx = selected && selected.songUid === song.uid ? selected.idx : 0;
+        if (!song.slides[idx]) { showToast('Select a slide first.'); return; }
+        tasks.push({ song: song, slides: [song.slides[idx]], prefix: '', slideNo: idx + 1 });
+      } else if (scope === 'song') {
+        tasks.push({ song: song, slides: song.slides.slice(), prefix: '' });
+      } else {
+        event.songs.forEach(function (item, i) {
+          tasks.push({ song: item, slides: item.slides.slice(), prefix: String(i + 1).padStart(2, '0') + ' - ' });
+        });
+      }
+    }
+
+    const totalFiles = tasks.reduce(function (sum, task) {
+      return sum + (format === 'pptx' ? 1 : task.slides.length);
+    }, 0);
+    if (!totalFiles) return;
+
+    downloading = true;
+    el.dlGo.disabled = true;
+    el.dlCancel.disabled = true;
+    el.dlClose.disabled = true;
+    el.dlStatus.textContent = 'Preparing…';
+    try {
+      const files = [];
+      let done = 0;
+      for (let i = 0; i < tasks.length; i++) {
+        const task = tasks[i];
+        const base = songFileBase(task.song);
+        if (format === 'pptx') {
+          el.dlStatus.textContent = 'Building PowerPoint ' + (done + 1) + ' of ' + totalFiles + '…';
+          const b64 = await Core.buildPptxBase64(task.slides, settings, { title: task.song.title || 'Slides' });
+          const blob = base64ToBlob(b64, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+          files.push({ name: (task.prefix || '') + base + '.pptx', blob: blob });
+          done++;
+        } else {
+          for (let j = 0; j < task.slides.length; j++) {
+            el.dlStatus.textContent = 'Rendering image ' + (done + 1) + ' of ' + totalFiles + '…';
+            const canvas = await Core.renderSlideCanvas(task.slides[j], settings, {
+              width: Core.EXPORT_WIDTH,
+              height: Core.EXPORT_HEIGHT,
+            });
+            const blob = await canvasToBlob(canvas);
+            const slideNo = task.slideNo || (j + 1);
+            files.push({ name: (task.prefix || '') + base + ' - ' + String(slideNo).padStart(2, '0') + '.png', blob: blob });
+            done++;
+          }
+        }
+      }
+      el.dlStatus.textContent = 'Saving ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…';
+      await deliverFiles(files);
+      downloading = false;
+      closeDownload();
+      showToast('Downloaded ' + files.length + ' file' + (files.length === 1 ? '' : 's'));
+    } catch (err) {
+      downloading = false;
+      el.dlStatus.textContent = '';
+      showToast('Could not build the slides. Try again.');
+      if (window.console && console.warn) console.warn('Slide download failed', err);
+    } finally {
+      downloading = false;
+      if (el.dlGo) el.dlGo.disabled = false;
+      if (el.dlCancel) el.dlCancel.disabled = false;
+      if (el.dlClose) el.dlClose.disabled = false;
+    }
+  }
+
   // ─── Open / close ───
   function isNative() {
     return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -1903,6 +2263,7 @@
     refresh: function () { renderAll(); },
     closeEditor: closeEditor,
     closeSettings: closeSettings,
+    openDownloadForSong: openDownloadForSong,
     exportData: function () { return clone(store); },
     reloadFromStorage: reloadFromStorage,
   };
