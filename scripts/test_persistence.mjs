@@ -110,8 +110,8 @@ try {
   check('moved song is present once in the destination book', afterRefresh.dst === 1, JSON.stringify(afterRefresh));
   check('edit survives the base-corpus refresh', afterRefresh.title.includes('[persistence test]'), afterRefresh.title);
 
-  // Restore the captured backup and verify both the edit and chord chart come back.
-  await page.evaluate(backup => { applyBackup(backup); }, setup.backup);
+  // Apply the captured snapshot through the account-sync path and verify both the edit and chord chart come back.
+  await page.evaluate(async backup => { await applyAccountSyncData(backup); location.reload(); }, setup.backup);
   await page.waitForTimeout(1600);
   await page.waitForFunction(() => {
     if (typeof songsReady === 'undefined' || songsReady !== true) return false;

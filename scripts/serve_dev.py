@@ -21,7 +21,7 @@ ROOT_REAL = os.path.realpath(ROOT)
 ASSETS_REAL = os.path.realpath(os.path.join(ROOT, 'assets'))
 
 PUBLIC_FILES = {
-    'index.html', 'app.js', 'cloud-sync.js', 'styles.css',
+    'index.html', 'app.js', 'cloud-sync.js', 'updater.js', 'admin-review.js', 'account-sync.js', 'share.js', 'styles.css',
     'presentation.css', 'presentation-core.js', 'presentation.js',
     'presenter.html', 'presenter.js', 'projection.html', 'projection.js',
     'studio.js', 'logo.png', 'favicon.png', 'icon-192.png', 'icon-512.png',

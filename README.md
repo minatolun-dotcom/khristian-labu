@@ -16,7 +16,7 @@ A gospel songbook app — 6,593 hymns across 19 songbooks in 7 collections.
 | **Hosting** | Cloudflare Pages for the web app; Cloudflare R2 for APKs and `latest.json` |
 | **Releases** | GitHub Actions + Gradle signing, GitHub Releases as fallback |
 | **Testing** | Playwright end-to-end tests, Python corpus validation, and Node regression scripts |
-| **Song tools** | html2canvas image sharing, Web Audio playback, Google Identity and Drive backup |
+| **Song tools** | html2canvas image sharing, Web Audio playback, Google account sync on the website and Android app |
 
 ## How it works
 
@@ -68,7 +68,7 @@ update details, see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - Playlists with rename, delete, and JSON or text export
 - Reader with font size, line spacing, scroll memory, verse jump, and swipe navigation
 - WhatsApp sharing as text or a full-song image
-- Local backup, plus website Google sign-in and cross-device sync (when Worker Google secrets are set; hidden in the Android app)
+- Google sign-in and cross-device sync on the website and the Android app (when Worker Google secrets are set)
 - Offline access to the entire songbook
 - Dark and light themes, plus an admin editor with find and replace
 
@@ -83,8 +83,9 @@ the card offers **Open settings**. The website does not show an update check bec
 serves the current build; browser visitors can still use the release links.
 
 If Android reports a signature mismatch when installing a signed release over an older build,
-export a local backup first, then uninstall the old app and install the release. That is a one-time
-migration from the debug-signed builds; later signed releases install over each other normally.
+uninstall the old app and install the release. That is a one-time migration from the
+debug-signed builds; later signed releases install over each other normally. Uninstalling
+clears the app's local data.
 
 ## Development
 
@@ -110,6 +111,8 @@ The padded launch-screen icons remain in `resources/android-splash/` and are ins
 
 Release builds are produced by `.github/workflows/android-release.yml` on a `v*` tag or manual dispatch. The workflow signs with the repository's `KEYSTORE_*` secrets, publishes the APK to `https://dl.labu.lengkhawm.online/apk/<versionCode>/khristian-labu.apk`, and creates the GitHub Release fallback.
 
+Google sign-in in the Android app uses native Credential Manager and sends the Google ID token to the Worker. Register an Android OAuth client in the same Google Cloud project with package `org.khristianlabu.app` and the release signing SHA-1. The Worker `GOOGLE_CLIENT_IDS` list must start with the web client ID; `/api/account/config` returns it as `googleClientId` for the app.
+
 To release, bump `APP_VERSION` in `app.js`, `version.json`, `CACHE` in `sw.js`, and `versionCode`/`versionName` in `android/app/build.gradle`, then:
 
 ```bash
@@ -121,7 +124,7 @@ git tag vX.Y.Z && git push origin main --tags
 ```bash
 npm test        # corpus validation + full browser E2E
 npm run test:cloud   # approved-change client against a mocked Worker
-npm run test:account # website Google login + cross-device sync against a mocked Worker
+npm run test:account # Google login + cross-device sync (website and Android mock) against a mocked Worker
 npm run test:api     # 25-check contract suite (local or LABU_API_URL)
 ```
 

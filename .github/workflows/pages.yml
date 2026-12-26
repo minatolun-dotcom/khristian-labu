@@ -6,6 +6,10 @@ on:
     paths:
       - 'index.html'
       - 'app.js'
+      - 'updater.js'
+      - 'admin-review.js'
+      - 'account-sync.js'
+      - 'share.js'
       - 'styles.css'
       - 'sw.js'
       - 'songs.json'

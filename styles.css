@@ -2046,7 +2046,6 @@ body:not(.native-app) .header-account-btn[aria-expanded="true"]{color:var(--text
 .header-account-item-danger{color:var(--red-ink);}
 .header-account-item-danger svg{color:var(--red-ink);}
 .header-account-item-danger:hover,.header-account-item-danger:focus-visible{background:var(--surface);border-color:var(--rule);}
-body.app-native #headerAccount,body.native-app #headerAccount{display:none!important;}
 @media (min-width:769px){
   body:not(.native-app) #settingsView .account-card{padding:.8rem .95rem;gap:.62rem;}
   body:not(.native-app) #settingsView .account-help{font-size:.76rem;line-height:1.45;}
@@ -3529,6 +3528,23 @@ body.pe-dragging{user-select:none;-webkit-user-select:none;}
 @media (min-width:769px){
   body:not(.native-app) #listView #songGrid .song-item .pe-controls{grid-column:1/-1;justify-content:flex-end;margin-top:0;}
 }
+
+/* ── SAFETY BANNERS AND UPDATE NOTICES ───────────────────────────────── */
+.offline-banner,
+.error-safety-banner,
+.update-ready-toast{position:fixed;left:50%;transform:translateX(-50%);z-index:360;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid var(--border);border-radius:999px;background:var(--bg2);color:var(--text);font-family:inherit;font-size:.8rem;font-weight:600;line-height:1.3;box-shadow:var(--shadow);}
+.offline-banner{top:calc(64px + env(safe-area-inset-top,0px));}
+.error-safety-banner{bottom:calc(18px + env(safe-area-inset-bottom,0px));border-color:var(--red-ink);}
+.update-ready-toast{bottom:calc(18px + env(safe-area-inset-bottom,0px));border-color:var(--accent);}
+.offline-banner[hidden],.error-safety-banner[hidden],.update-ready-toast[hidden]{display:none;}
+.offline-banner::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--amber);flex:none;}
+.toast-btn{flex:none;padding:5px 11px;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:#fff;font-family:inherit;font-size:.76rem;font-weight:700;cursor:pointer;}
+.toast-btn:focus-visible{outline:2px solid var(--text);outline-offset:2px;}
+.toast-close{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:none;color:var(--text2);font-size:1rem;line-height:1;cursor:pointer;}
+[data-theme="light"] .toast-btn{color:var(--band-ink);}
+.header-account-last{font-size:.72rem;line-height:1.35;color:var(--text3);}
+.upd-btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text);}
+@media (prefers-reduced-motion:reduce){.offline-banner,.error-safety-banner,.update-ready-toast{transition:none;}}
 
 /* ── QUIET MOBILE ACCOUNT ENTRY ──────────────────────────────────────── */
 .mobile-account-btn{display:none;}

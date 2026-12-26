@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getMigrations } from 'better-auth/db/migration';
-import { auth, googleAuthEnabled } from './auth.mjs';
+import { auth, googleAuthEnabled, googleWebClientId } from './auth.mjs';
 import { baseRev, canonical, changedSince, payloadTarget, publishedChartFrom, publishedSongFrom, sha256Text, staleProposals } from './revisions.mjs';
 import { clientNetwork } from './network.mjs';
 
@@ -679,7 +679,11 @@ function normalizeSyncData(value) {
 }
 
 async function handleAccountConfig() {
-  return json({ google: googleAuthEnabled, sync: true });
+  return json({
+    google: googleAuthEnabled,
+    sync: true,
+    googleClientId: googleAuthEnabled ? googleWebClientId : '',
+  });
 }
 
 async function handleAccountSyncGet(request) {

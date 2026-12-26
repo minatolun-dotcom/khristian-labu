@@ -64,9 +64,14 @@ async function installMock(page) {
     if (p === '/api/state') return json(route, { version: 0 });
     if (p === '/api/published-edits') return json(route, []);
     if (p === '/api/auth/get-session') return json(route, session ? { user: session, session: { id: 'mock-session' } } : null);
-    if (p === '/api/account/config') return json(route, { google: true, sync: true });
+    if (p === '/api/account/config') return json(route, { google: true, sync: true, googleClientId: 'mock-web-client-id.apps.googleusercontent.com' });
     if (p === '/api/auth/sign-in/social') {
-      socialRequests.push(body());
+      const b = body();
+      socialRequests.push(b);
+      if (b.idToken) {
+        session = { id: 'u_google_native', name: 'Native User', email: 'native@example.com' };
+        return json(route, { redirect: false, token: 'mock-native-session', user: session });
+      }
       return json(route, { url: 'https://accounts.google.com/mock-signin', redirect: true });
     }
     if (p === '/api/auth/sign-out') {
@@ -106,6 +111,37 @@ async function installMock(page) {
   await page.addInitScript(() => { window.LABU_CLOUD_API = 'https://mock.labu.api'; });
 }
 
+async function installNativeMock(page) {
+  await page.addInitScript(() => {
+    window.__nativeInit = null;
+    window.__nativeLogins = [];
+    window.__nativeLogouts = 0;
+    window.__nativeCancel = false;
+    window.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      isPluginAvailable: () => true,
+      Plugins: {
+        SocialLogin: {
+          initialize: async options => { window.__nativeInit = options; },
+          login: async options => {
+            window.__nativeLogins.push(options);
+            if (window.__nativeCancel) {
+              const err = new Error('Google Sign-In cancelled by user');
+              err.code = 'USER_CANCELLED';
+              throw err;
+            }
+            return { provider: 'google', result: {
+              idToken: 'mock.google.idtoken', profile: {}, accessToken: null, responseType: 'online',
+            } };
+          },
+          logout: async () => { window.__nativeLogouts += 1; },
+        },
+      },
+    };
+  });
+}
+
 try {
   // 1. Signed-out account card + Google redirect request --------------------
   const page1 = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -137,18 +173,17 @@ try {
     backupShape.accepts && backupShape.rejectsBadOpen && backupShape.rejectsBadAccent
       && backupShape.rejectsBadStudio, JSON.stringify(backupShape));
 
-  await page1.evaluate(() => openSettings());
-  await page1.waitForSelector('#settingsView.active');
-  await page1.waitForSelector('#accountSection:not(.is-hidden) #accountGoogleBtn:not([disabled])', { timeout: 10000 });
+  await page1.waitForSelector('.mobile-account-btn:not(.is-hidden)', { timeout: 10000 });
+  await page1.locator('.mobile-account-btn').click();
+  await page1.waitForSelector('#mobileAccountSheet.open #mobileAccountMenu [data-action="headerAccountGoogleSignIn"]', { timeout: 10000 });
   const signedOut = await page1.evaluate(() => ({
-    sectionVisible: !document.getElementById('accountSection').classList.contains('is-hidden'),
-    cardText: document.getElementById('accountCardBody').textContent,
-    googleText: document.getElementById('accountCardBody').textContent.includes('Google'),
+    sheetOpen: document.getElementById('mobileAccountSheet').classList.contains('open'),
+    cardText: document.getElementById('mobileAccountMenu').textContent,
   }));
-  check('account section is visible on the website when cloud is on', signedOut.sectionVisible);
-  check('signed-out card offers Google sign-in', signedOut.googleText && /Sign in with Google/.test(signedOut.cardText));
+  check('mobile account sheet is visible on the website when cloud is on', signedOut.sheetOpen);
+  check('signed-out sheet offers Google sign-in', /Sign in with Google/.test(signedOut.cardText), signedOut.cardText);
 
-  await page1.locator('#accountGoogleBtn').click();
+  await page1.locator('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]').click();
   await page1.waitForURL('https://accounts.google.com/mock-signin', { timeout: 10000 });
   check('Google sign-in posts the social provider request', socialRequests.length === 1
     && socialRequests[0].provider === 'google', JSON.stringify(socialRequests));
@@ -176,14 +211,13 @@ try {
   await page2.goto(BASE_URL + '?account=1', { waitUntil: 'domcontentloaded' });
   await page2.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
   await page2.waitForSelector('#settingsView.active', { timeout: 10000 });
-  await page2.waitForSelector('#accountCardBody .account-avatar', { timeout: 10000 });
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '3'
-    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#mobileAccountMenu .header-account-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
 
   const afterLink = await page2.evaluate(() => ({
     url: location.href,
-    name: document.querySelector('#accountCardBody .account-copy .admin-account-email')?.textContent || '',
-    email: document.querySelector('#accountCardBody .account-email')?.textContent || '',
+    name: document.querySelector('#mobileAccountMenu .header-account-name')?.textContent || '',
+    email: document.querySelector('#mobileAccountMenu .header-account-email')?.textContent || '',
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     playlists: JSON.parse(localStorage.getItem('labu_playlists') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -194,7 +228,7 @@ try {
     searchHistory: JSON.parse(localStorage.getItem('labu_search_history') || '[]'),
     version: localStorage.getItem('labu_account_version'),
     dirty: localStorage.getItem('labu_account_dirty'),
-    status: document.querySelector('#accountCardBody .account-sync-status')?.textContent || '',
+    status: document.querySelector('#mobileAccountMenu .header-account-status')?.textContent || '',
   }));
   check('return URL clears the account parameter', !afterLink.url.includes('account=1'), afterLink.url);
   check('signed-in card shows Google name and email', afterLink.name === 'Ada Test' && afterLink.email === 'ada@example.com',
@@ -214,7 +248,7 @@ try {
   // 3. Local change pushes after debounce ------------------------------------
   await page2.locator('#themeDark').click();
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '4'
-    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#mobileAccountMenu .header-account-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const push = syncPosts[syncPosts.length - 1];
   check('local theme change pushes with the next base version', syncPosts.length === 2
     && push.baseVersion === 3 && push.data.theme === 'dark', JSON.stringify({ n: syncPosts.length, base: push && push.baseVersion, theme: push && push.data.theme }));
@@ -229,9 +263,11 @@ try {
   };
   syncRow = { version: 5, data: remoteV5, updatedAt: Date.now() + 1000 };
   const getsBefore = syncGets.length;
-  await page2.locator('#accountCardBody [data-action="accountSyncNow"]').click();
+  await page2.evaluate(() => openMobileAccountSheet());
+  await page2.waitForSelector('#mobileAccountSheet.open #mobileAccountMenu [data-action="headerAccountSyncNow"]', { timeout: 5000 });
+  await page2.locator('#mobileAccountMenu [data-action="headerAccountSyncNow"]').click();
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '5'
-    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#mobileAccountMenu .header-account-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterPull = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -252,7 +288,7 @@ try {
   };
   await page2.evaluate(() => accountSyncNow());
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '6'
-    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#mobileAccountMenu .header-account-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterConflict = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'), accent: localStorage.getItem('labu-accent'),
@@ -271,7 +307,7 @@ try {
   };
   await page2.evaluate(() => accountSyncNow());
   await page2.waitForFunction(() => localStorage.getItem('labu_account_version') === '8'
-    && document.querySelector('#accountCardBody .account-sync-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
+    && document.querySelector('#mobileAccountMenu .header-account-status')?.textContent.includes('Synced'), null, { timeout: 10000 });
   const afterRetry = await page2.evaluate(() => ({
     favs: JSON.parse(localStorage.getItem('labu_favs') || '[]'),
     theme: localStorage.getItem('labu-theme'),
@@ -285,23 +321,27 @@ try {
 
   // 7. Native CSS guard and sign-out -----------------------------------------
   const nativeHidden = await page2.evaluate(() => {
-    document.body.classList.add('app-native');
-    const display = getComputedStyle(document.getElementById('accountSection')).display;
-    document.body.classList.remove('app-native');
+    const btn = document.querySelector('.mobile-account-btn');
+    btn.classList.add('is-hidden');
+    const display = getComputedStyle(btn).display;
+    btn.classList.remove('is-hidden');
     return display;
   });
-  check('account section is hidden with the native body class', nativeHidden === 'none', nativeHidden);
+  check('mobile account button is hidden when marked hidden for native builds', nativeHidden === 'none', nativeHidden);
 
-  await page2.locator('#accountCardBody .account-signout-btn').click();
-  await page2.waitForSelector('#accountGoogleBtn:not([disabled])', { timeout: 10000 });
+  await page2.evaluate(() => { if (!document.getElementById('mobileAccountSheet').classList.contains('open')) openMobileAccountSheet(); });
+  await page2.waitForSelector('#mobileAccountMenu [data-action="headerAccountSignOut"]', { timeout: 5000 });
+  await page2.locator('#mobileAccountMenu [data-action="headerAccountSignOut"]').click();
+  await page2.waitForFunction(() => !!document.querySelector('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]')
+    && /Sign in with Google/.test(document.getElementById('mobileAccountMenu').textContent), null, { timeout: 10000 });
   const afterSignOut = await page2.evaluate(() => ({
     user: localStorage.getItem('labu_account_user'),
     version: localStorage.getItem('labu_account_version'),
     dirty: localStorage.getItem('labu_account_dirty'),
     signedOut: localStorage.getItem('labu_account_signed_out'),
-    text: document.getElementById('accountCardBody').textContent,
+    text: document.getElementById('mobileAccountMenu').textContent,
   }));
-  check('sign-out clears account session state and shows the Google card',
+  check('sign-out clears account session state and shows the Google sign-in card',
     signOutCalls === 1 && afterSignOut.user === null && afterSignOut.version === null
       && afterSignOut.dirty === null && afterSignOut.signedOut === '1' && /Sign in with Google/.test(afterSignOut.text),
     JSON.stringify(afterSignOut));
@@ -316,11 +356,16 @@ try {
   await page3.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
   await page3.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
   const off = await page3.evaluate(() => ({
-    hidden: document.getElementById('accountSection').classList.contains('is-hidden'),
-    bodyText: document.getElementById('accountCardBody').textContent,
+    mobileHidden: document.querySelector('.mobile-account-btn').classList.contains('is-hidden'),
+    headerVisible: !document.getElementById('headerAccount').classList.contains('is-hidden'),
+    menuText: document.getElementById('headerAccountMenu').textContent,
+    mobileText: document.getElementById('mobileAccountMenu').textContent,
   }));
-  check('account section is hidden when cloud is off and has no Google text',
-    off.hidden && off.bodyText === '', JSON.stringify(off));
+  check('cloud off hides the mobile account button and shows no Google sign-in',
+    off.mobileHidden && off.headerVisible && !/Sign in with Google/.test(off.menuText)
+      && !/Sign in with Google/.test(off.mobileText), JSON.stringify(off));
+  check('desktop header menu keeps shortcuts when cloud is off',
+    /Settings/.test(off.menuText) && /Playlists/.test(off.menuText), JSON.stringify(off));
   check('no account API calls are made when cloud is off', calls.length === callsBefore, calls.slice(callsBefore).join(', '));
   await page3.close();
 
@@ -364,7 +409,7 @@ try {
     signedOutMenu.expanded === 'true' && signedOutMenu.hasGoogle && signedOutMenu.hasFavs
       && signedOutMenu.hasHistory && signedOutMenu.hasPlaylists && signedOutMenu.hasSettings && signedOutMenu.hasTheme
       && /Sign in with Google/.test(signedOutMenu.text)
-      && /New here\? Sign in with Google to create your account/.test(signedOutMenu.text)
+      && /Sync your songs on every device/.test(signedOutMenu.text)
       && /Favourites/.test(signedOutMenu.text) && /History/.test(signedOutMenu.text)
       && /Playlists/.test(signedOutMenu.text) && /Settings/.test(signedOutMenu.text)
       && /Switch to light mode/.test(signedOutMenu.text),
@@ -452,13 +497,6 @@ try {
     signOutCalls === signOutsBefore + 1 && afterHeaderSignOut.menuClosed
       && afterHeaderSignOut.signedOut === '1' && afterHeaderSignOut.favs.includes(firstId),
     JSON.stringify(afterHeaderSignOut));
-  const headerNativeHidden = await page5.evaluate(() => {
-    document.body.classList.add('app-native');
-    const display = getComputedStyle(document.getElementById('headerAccount')).display;
-    document.body.classList.remove('app-native');
-    return display;
-  });
-  check('header account is hidden with the native body class', headerNativeHidden === 'none', headerNativeHidden);
   await page5.close();
 
   // 10. Slide Studio events sync -------------------------------------------
@@ -532,6 +570,82 @@ try {
   check('header account icon stays hidden on mobile widths', headerMobile.width === 0 && headerMobile.height === 0,
     JSON.stringify(headerMobile));
   await pageMobile.close();
+
+  // 11. Native Android account entry and Google sign-in ---------------------
+  const nativePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  nativePage.on('pageerror', e => errors.push(e.message));
+  await installMock(nativePage);
+  await installNativeMock(nativePage);
+  session = null;
+  syncRow = null;
+  const nativePostsBefore = syncPosts.length;
+  await nativePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await nativePage.waitForFunction(() => typeof songsReady !== 'undefined' && songsReady === true, null, { timeout: 30000 });
+  await nativePage.waitForSelector('.mobile-account-btn:not(.is-hidden)', { timeout: 10000 });
+  const nativeEntry = await nativePage.evaluate(() => ({
+    nativeClass: document.body.classList.contains('app-native'),
+    headerHidden: (() => { const r = document.getElementById('headerAccountBtn').getBoundingClientRect(); return r.width === 0 && r.height === 0; })(),
+  }));
+  check('native app shows the mobile account entry and hides the desktop header icon on phones',
+    nativeEntry.nativeClass && nativeEntry.headerHidden, JSON.stringify(nativeEntry));
+  await nativePage.locator('.mobile-account-btn').click();
+  await nativePage.waitForSelector('#mobileAccountSheet.open #mobileAccountMenu [data-action="headerAccountGoogleSignIn"]', { timeout: 10000 });
+  await nativePage.evaluate(() => { window.__nativeCancel = true; });
+  await nativePage.locator('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]').click();
+  await nativePage.waitForFunction(() => document.getElementById('mobileAccountSheet').classList.contains('open')
+    && !accountLoading && accountError === '', null, { timeout: 10000 });
+  const afterCancel = await nativePage.evaluate(() => ({
+    logins: window.__nativeLogins.length, signedIn: accountSignedIn,
+    hasButton: !!document.querySelector('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]'),
+    error: accountError,
+  }));
+  check('cancelling native Google sign-in keeps the account signed out without an error',
+    afterCancel.logins === 1 && !afterCancel.signedIn && afterCancel.hasButton && afterCancel.error === '',
+    JSON.stringify(afterCancel));
+  await nativePage.evaluate(() => { window.__nativeCancel = false; });
+  await nativePage.locator('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]').click();
+  await nativePage.waitForFunction(() => accountSignedIn === true
+    && /native@example\.com/.test(document.getElementById('mobileAccountMenu').textContent)
+    && /Synced/.test(document.getElementById('mobileAccountMenu').textContent), null, { timeout: 15000 });
+  const nativeSignedIn = await nativePage.evaluate(() => ({
+    init: window.__nativeInit,
+    logins: window.__nativeLogins.length,
+    signedIn: accountSignedIn,
+    name: document.querySelector('#mobileAccountMenu .header-account-name')?.textContent || '',
+    email: document.querySelector('#mobileAccountMenu .header-account-email')?.textContent || '',
+    sheetOpen: document.getElementById('mobileAccountSheet').classList.contains('open'),
+    version: localStorage.getItem('labu_account_version'),
+  }));
+  check('native Google sign-in initializes the plugin with the web client ID',
+    nativeSignedIn.init && nativeSignedIn.init.google
+      && nativeSignedIn.init.google.webClientId === 'mock-web-client-id.apps.googleusercontent.com'
+      && nativeSignedIn.init.google.skipAuthOnlyAuthorizationAfterSignIn === true,
+    JSON.stringify(nativeSignedIn.init));
+  check('native Google sign-in signs in with the synced account',
+    nativeSignedIn.logins === 2 && nativeSignedIn.signedIn
+      && nativeSignedIn.name === 'Native User' && nativeSignedIn.email === 'native@example.com'
+      && nativeSignedIn.sheetOpen && nativeSignedIn.version === '1',
+    JSON.stringify(nativeSignedIn));
+  check('native sign-in posts the ID token to the auth endpoint and pushes local data',
+    socialRequests.length > 0 && socialRequests[socialRequests.length - 1].idToken
+      && socialRequests[socialRequests.length - 1].idToken.token === 'mock.google.idtoken'
+      && syncPosts.length > nativePostsBefore,
+    JSON.stringify(socialRequests[socialRequests.length - 1]));
+  await nativePage.setViewportSize({ width: 1280, height: 900 });
+  await nativePage.waitForFunction(() => { const r = document.getElementById('headerAccountBtn').getBoundingClientRect(); return r.width > 0 && r.height > 0; }, null, { timeout: 10000 });
+  const nativeWideTitle = await nativePage.evaluate(() => document.getElementById('headerAccountBtn').getAttribute('title'));
+  check('native app at desktop width shows the header account entry', nativeWideTitle === 'native@example.com', String(nativeWideTitle));
+  await nativePage.setViewportSize({ width: 390, height: 844 });
+  await nativePage.evaluate(() => openMobileAccountSheet());
+  await nativePage.waitForSelector('#mobileAccountMenu [data-action="headerAccountSignOut"]', { timeout: 5000 });
+  const nativeSignOutsBefore = signOutCalls;
+  await nativePage.locator('#mobileAccountMenu [data-action="headerAccountSignOut"]').click();
+  await nativePage.waitForFunction(() => !!document.querySelector('#mobileAccountMenu [data-action="headerAccountGoogleSignIn"]'), null, { timeout: 10000 });
+  const nativeOut = await nativePage.evaluate(() => ({ logoutCalls: window.__nativeLogouts, signedIn: accountSignedIn }));
+  check('native sign-out ends the session and clears the Google credential',
+    nativeOut.logoutCalls === 1 && !nativeOut.signedIn && signOutCalls === nativeSignOutsBefore + 1,
+    JSON.stringify({ ...nativeOut, signOutCalls }));
+  await nativePage.close();
 
   check('no page errors occurred', errors.length === 0, errors.join(' | '));
 } finally {

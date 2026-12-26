@@ -243,17 +243,20 @@ to the repository owner (or comments on the open one), because the workflow
 failure email is not timely. Labels: `backup-failure` and
 `restore-drill-failure`; close the issue when a run is green again.
 
-## Website Google sign-in and user sync
+## Google sign-in and user sync (website and Android app)
 
-The website Settings page shows an **Account** card when the cloud API is on
-(hidden inside the Android app). It signs normal users in with Google through
-Better Auth and syncs one private snapshot per user across devices: favourites,
-recents, open/search history, playlists, hidden songbooks, theme, font, accent,
-local song edits and chord charts.
+The website account menu and the Android app's account sheet show **Sign in with
+Google** when the cloud API is on. The website uses the Better Auth redirect flow;
+the Android app gets a Google ID token from native Credential Manager and sends it
+to `POST /api/auth/sign-in/social` with `{ provider: "google", idToken: { token } }`.
+Both flows end with the same HttpOnly session cookie, and sync one private snapshot
+per user across devices: favourites, recents, open/search history, playlists,
+hidden songbooks, theme, font, accent, local song edits and chord charts.
 
 Routes:
 
-- `GET /api/account/config` → `{ google, sync }`
+- `GET /api/account/config` → `{ google, sync, googleClientId }` (`googleClientId` is
+  the web client ID used as the native server client ID when Google is enabled)
 - `GET /api/account/sync` → `{ version, data, updatedAt }` (session required)
 - `POST /api/account/sync` with `{ data, baseVersion }` → `{ version, updatedAt }`;
   returns `409` with the latest snapshot when the version moved
@@ -275,12 +278,16 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET --config workers/api/wrangler.jsonc
 ```
 
 `GOOGLE_CLIENT_IDS` is a comma-separated list with the website client first
-(the first ID is the website button). Register both callback URLs —
+(the first ID is the website button and the native app's server client ID).
+Register both callback URLs —
 `https://api.labu.lengkhawm.online/api/auth/callback/google` and
 `https://api-staging.labu.lengkhawm.online/api/auth/callback/google` — as web
-redirect URIs, plus any Android client ID and fingerprint for later. Also set
-the website origins in `CORS_ORIGINS` (already includes `https://labu.lengkhawm.online`
-and `https://staging.labu.lengkhawm.online`). Until the secrets are set, the card
-shows that Google sign-in is not configured and the allowlisted admin still uses
-the email/password break-glass path. Website login is live only after deploying
-the Worker and site with these secrets.
+redirect URIs. For the Android app, also create an Android OAuth client in the
+same Google Cloud project with package `org.khristianlabu.app` and the release
+signing SHA-1 (add the Play App Signing SHA-1 if distributed by Play). Also set
+the website origins in `CORS_ORIGINS` (already includes `https://labu.lengkhawm.online`,
+`https://staging.labu.lengkhawm.online`, and `https://localhost` for the
+Capacitor WebView). Until the secrets are set, the account menu shows that Google
+sign-in is not configured and the allowlisted admin still uses the email/password
+break-glass path. Login is live only after deploying the Worker and site with
+these secrets.

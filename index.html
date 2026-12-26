@@ -23,6 +23,16 @@
 <link rel="stylesheet" href="presentation.css">
 </head>
 <body data-view="home" class="boot-loading">
+<div id="offlineBanner" class="offline-banner" role="status" aria-live="polite" hidden>Offline — changes are saved on this device.</div>
+<div id="errorSafetyBanner" class="error-safety-banner" role="alert" hidden>
+  <span>Something went wrong.</span>
+  <button type="button" class="toast-btn" data-action="reloadPage">Reload</button>
+  <button type="button" class="toast-close" data-action="dismissErrorBanner" aria-label="Dismiss">&times;</button>
+</div>
+<div id="updateReadyToast" class="update-ready-toast" role="status" aria-live="polite" hidden>
+  <span>New version is ready.</span>
+  <button type="button" class="toast-btn" data-action="reloadPage">Reload</button>
+</div>
 <div id="bootLoader" role="status" aria-label="Khristian Labu is starting">
   <div class="boot-inner">
     <img class="boot-logo" src="icon-512.png" alt="">
@@ -74,6 +84,7 @@
     </button>
     <span class="upd-text" id="updText">Version <b id="updVer"></b> is ready to install</span>
     <a id="updBtn" class="upd-btn" target="_blank" rel="noopener">Update now</a>
+    <button id="updFallback" class="upd-btn upd-btn-ghost" type="button" data-action="githubApkDownload" hidden>Download from GitHub</button>
     <div class="upd-progress" id="updProgress" hidden>
       <div class="upd-progress-track"><div class="upd-progress-fill" id="updProgressFill"></div></div>
       <div class="upd-progress-note" id="updProgressNote"></div>
@@ -903,7 +914,6 @@ Second verse line 2"></textarea>
   </div>
 </div>
 
-<input type="file" id="restoreFile" accept="application/json,.json" class="is-hidden">
 <!-- Floating song-action menu (share / favourite / playlist / edit) -->
 <div class="is-hidden" id="waFabWrap">
   <div class="fab-menu" id="waMenu" role="menu" aria-label="Song actions"></div>
@@ -927,6 +937,10 @@ Second verse line 2"></textarea>
 <script src="cloud-sync.js"></script>
 <script src="presentation-core.js"></script>
 <script src="presentation.js"></script>
+<script src="updater.js"></script>
+<script src="admin-review.js"></script>
+<script src="account-sync.js"></script>
+<script src="share.js"></script>
 <script src="app.js"></script>
 <script src="studio.js"></script>
 </body>

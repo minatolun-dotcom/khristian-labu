@@ -1332,7 +1332,10 @@ await section('update check', async () => {
   await current.evaluate(() => openSettings());
   await current.waitForSelector('#settingsView.active');
   await current.locator('#checkUpdateRow').click();
-  await current.waitForFunction(() => !document.getElementById('updateStatus').hidden);
+  await current.waitForFunction(() => {
+    const el = document.getElementById('updateStatus');
+    return el && !el.hidden && !/^Checking/.test(el.textContent);
+  }, null, { timeout: 15000 });
   ok('up-to-date check shows inline status', (await current.textContent('#updateStatus')).includes('latest version'));
   ok('up-to-date check leaves the dialog hidden', await current.locator('#updateOverlay').isHidden());
   ok('up-to-date check creates no toast', (await current.locator('.toast').count()) === 0);

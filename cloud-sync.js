@@ -49,7 +49,7 @@ function cloudSession() {
 function cloudSaveSession(s) {
   _cloudSession = s ? { ...s, api: CLOUD_API } : null;
   // Remove tokens left by older builds that persisted the session in localStorage.
-  try { localStorage.removeItem('labu_cloud_session'); } catch (e) {}
+  try { storeRemove('labu_cloud_session'); } catch (e) {}
 }
 // Account requests use the same Worker session cookie but return the full JSON
 // error payload (needed for sync conflicts) and never clear the admin session.
@@ -135,7 +135,7 @@ async function cloudReadLayerCache() {
   try {
     const legacy = JSON.parse(localStorage.getItem('labu_pub_cache') || 'null');
     if (legacy && Array.isArray(legacy.edits)) {
-      localStorage.removeItem('labu_pub_cache');
+      storeRemove('labu_pub_cache');
       return legacy;
     }
   } catch (e) {}
@@ -226,7 +226,7 @@ function cloudSetOutbox(q) {
   // the start of a long offline session. If the quota is ever hit, shed the
   // oldest half instead of dropping the whole queue.
   for (const batch of [q, q.slice(Math.floor(q.length / 2))]) {
-    try { localStorage.setItem('labu_cloud_outbox', JSON.stringify(batch)); return; } catch (e) {}
+    if (storeSet('labu_cloud_outbox', JSON.stringify(batch))) return;
   }
 }
 async function cloudRestoreSession() {

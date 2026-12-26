@@ -35,7 +35,7 @@
   const esc = Core.esc;
   let store = loadStore();
   let event = activeEvent();
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  try { storeSet(STORE_KEY, JSON.stringify(store)); } catch (e) {}
   let editingEventId = null;
   let expandedEvents = new Set([event.id]);
   let addPanelEventId = null;
@@ -158,7 +158,7 @@
     return store.events[0];
   }
   function saveEvent() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+    try { storeSet(STORE_KEY, JSON.stringify(store)); } catch (e) {}
     if (typeof window.accountMarkDirty === 'function') window.accountMarkDirty();
   }
 

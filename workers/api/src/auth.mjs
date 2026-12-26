@@ -15,6 +15,9 @@ if (!googleClientIds.length && env.GOOGLE_CLIENT_ID) googleClientIds.push(env.GO
 if (!googleClientIds.length && env.GOOGLE_ANDROID_CLIENT_ID) googleClientIds.push(env.GOOGLE_ANDROID_CLIENT_ID);
 
 export const googleAuthEnabled = googleClientIds.length > 0 && !!env.GOOGLE_CLIENT_SECRET;
+// The first Google client ID is the website client. The Android app uses it as
+// the server client ID for native Google sign-in (ID token audience).
+export const googleWebClientId = googleClientIds[0] || '';
 
 const socialProviders = {};
 if (googleAuthEnabled) {
