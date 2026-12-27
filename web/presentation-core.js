@@ -11,6 +11,7 @@
   const FONTS = {
     times:        { label: 'Times New Roman', css: '"Times New Roman", Times, "Liberation Serif", serif' },
     archivo:      { label: 'Archivo Narrow', css: '"Archivo Narrow", "Arial Narrow", Arial, sans-serif' },
+    arialnarrow:  { label: 'Arial Narrow', css: '"Arial Narrow", "Archivo Narrow", Arial, sans-serif' },
     georgia:      { label: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
     garamond:     { label: 'EB Garamond', css: '"EB Garamond", Georgia, serif' },
     baskerville:  { label: 'Libre Baskerville', css: '"Libre Baskerville", Georgia, serif' },
@@ -40,12 +41,12 @@
   // Average glyph width in em for each bundled font. Used to fit lyrics on one
   // line at the largest readable size.
   const FONT_WIDTH = {
-    times: 0.54, archivo: 0.43, georgia: 0.54, garamond: 0.42, baskerville: 0.55,
+    times: 0.54, archivo: 0.43, arialnarrow: 0.43, georgia: 0.54, garamond: 0.42, baskerville: 0.55,
     crimson: 0.43, literata: 0.51, lora: 0.50, merriweather: 0.52, sourceserif: 0.51,
     newsreader: 0.46, spectral: 0.48, alegreya: 0.44, outfit: 0.50, inter: 0.53, arial: 0.54,
   };
 
-  const SETTINGS_VERSION = 3;
+  const SETTINGS_VERSION = 4;
 
   const DEFAULT_SETTINGS = {
     v: SETTINGS_VERSION,
@@ -61,7 +62,7 @@
     subBold: false,
     subItalic: false,
     subSize: 3.0,
-    bodyFont: 'archivo',
+    bodyFont: 'arialnarrow',
     bodyBold: true,
     bodyItalic: false,
     bodySize: 5.6,
@@ -99,6 +100,9 @@
       if (Number(input && input.titleSize) === 6.6) s.titleSize = DEFAULT_SETTINGS.titleSize;
       if (Number(input && input.subSize) === 2.2) s.subSize = DEFAULT_SETTINGS.subSize;
       if (Number(input && input.subSize) === 2.6) s.subSize = DEFAULT_SETTINGS.subSize;
+      // v4: Arial Narrow is the new default song text font. Older builds saved
+      // the previous default (Archivo Narrow) in every stored form.
+      if (input && Number(input.v || 0) < 4 && input.bodyFont === 'archivo') s.bodyFont = DEFAULT_SETTINGS.bodyFont;
     }
     s.v = SETTINGS_VERSION;
     if (!THEMES[s.theme] && s.theme !== 'custom') s.theme = 'classic';
@@ -489,12 +493,15 @@
     const jobs = [];
     function add(fontId, weight, italic) {
       const f = FONTS[fontId] || FONTS.times;
-      const family = f.css.split(',')[0].trim();
-      try {
-        const job = document.fonts.load((italic ? 'italic ' : '') + weight + ' 100px ' + family, 'Aa');
-        if (job && job.catch) job.catch(function () {});
-        jobs.push(job);
-      } catch (e) {}
+      // Load every family in the stack so a system font (Arial Narrow) and its
+      // bundled fallback (Archivo Narrow) are both ready before drawing.
+      f.css.split(',').map(function (part) { return part.trim(); }).filter(Boolean).forEach(function (family) {
+        try {
+          const job = document.fonts.load((italic ? 'italic ' : '') + weight + ' 100px ' + family, 'Aa');
+          if (job && job.catch) job.catch(function () {});
+          jobs.push(job);
+        } catch (e) {}
+      });
     }
     if (slide.kind === 'title') {
       add(s.titleFont, s.titleBold ? 700 : 400, s.titleItalic);

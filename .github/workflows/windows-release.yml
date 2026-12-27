@@ -103,12 +103,15 @@ jobs:
           }
           gh release upload $tag $asset --clobber
           if ($LASTEXITCODE -ne 0) { throw "Upload of $asset failed" }
-          $body = gh release view $tag --json body -q .body
+          $body = (gh release view $tag --json body --jq .body | Out-String)
           if ($LASTEXITCODE -ne 0) { $body = "" }
           if ($body -notmatch 'khristian-labu-windows-x64-portable\.exe') {
             $note = "Windows portable app: download khristian-labu-windows-x64-portable.exe and run it. One file, no install, no network needed."
             $newBody = $body.TrimEnd() + "`n`n" + $note
-            gh release edit $tag --notes $newBody --latest
+            $notesFile = Join-Path $env:RUNNER_TEMP "labu-release-notes.md"
+            Set-Content -Path $notesFile -Value $newBody -Encoding utf8 -NoNewline
+            gh release edit $tag --notes-file $notesFile --latest
           } else {
             gh release edit $tag --latest
           }
+          if ($LASTEXITCODE -ne 0) { throw "Could not update release $tag" }

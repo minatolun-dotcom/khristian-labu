@@ -17,7 +17,7 @@
   text-align: center;
   overflow: hidden;
   box-sizing: border-box;
-  font-family: var(--pres-body-font, 'Archivo Narrow', 'Arial Narrow', Arial, sans-serif);
+  font-family: var(--pres-body-font, 'Arial Narrow', 'Archivo Narrow', Arial, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
 .pres-title-inner {
@@ -52,7 +52,7 @@
   overflow-wrap: break-word;
 }
 .pres-stanza-label {
-  font-family: var(--pres-body-font, 'Archivo Narrow', 'Arial Narrow', Arial, sans-serif);
+  font-family: var(--pres-body-font, 'Arial Narrow', 'Archivo Narrow', Arial, sans-serif);
   font-weight: 700;
   font-style: normal;
   font-size: calc(var(--pu) * 2.05);
@@ -82,7 +82,7 @@
   margin-bottom: calc(var(--pu) * 2.2);
 }
 .pres-stanza-lines {
-  font-family: var(--pres-body-font, 'Archivo Narrow', 'Arial Narrow', Arial, sans-serif);
+  font-family: var(--pres-body-font, 'Arial Narrow', 'Archivo Narrow', Arial, sans-serif);
   font-weight: var(--pres-body-weight, 700);
   font-style: var(--pres-body-style, normal);
   font-size: calc(var(--pu) * var(--pres-body-size, 3.8) * var(--pres-fit, 1));
