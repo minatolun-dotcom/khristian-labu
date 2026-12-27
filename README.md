@@ -29,12 +29,11 @@ Find a hymn by number, title, or lyric in seconds. Read the lyrics, view the pri
 - Share a song as text or an image on WhatsApp
 - Optional Google sign-in to sync across devices
 - Dark and light themes
+- Slide Studio to build an event, edit slides, and project a service
 
 ## Screenshots
 
-| Web | Android |
-|---|---|
-| ![Web app](docs/screenshots/Desktop-Screenshot.png) | ![Android app](docs/screenshots/Mobile-Screenshot.png) |
+![Khristian Labu features: home, EBC songbooks, song list, search, lyrics, solfa, chords, Slide Studio, and phone views](docs/screenshots/collage.png)
 
 ## Install
 
