@@ -35,8 +35,10 @@ jobs:
         run: |
           $web = (Get-Content web/version.json -Raw | ConvertFrom-Json).version
           $cargo = (Select-String -Path desktop/Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          Write-Host "version.json=$web Cargo.toml=$cargo"
+          $app = (Select-String -Path web/app.js -Pattern "^const APP_VERSION = '([^']+)';").Matches[0].Groups[1].Value
+          Write-Host "version.json=$web Cargo.toml=$cargo app.js=$app"
           if ($web -ne $cargo) { throw "version.json ($web) does not match desktop/Cargo.toml ($cargo)" }
+          if ($web -ne $app) { throw "version.json ($web) does not match app.js APP_VERSION ($app)" }
 
       - name: Build web bundle for desktop
         run: npm run build:desktop

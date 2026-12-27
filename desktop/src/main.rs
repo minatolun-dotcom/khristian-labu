@@ -149,6 +149,24 @@ fn main() {
     }
 }
 
+fn request_header(req: &[u8], name: &str) -> Option<String> {
+    let text = String::from_utf8_lossy(req);
+    let mut lines = text.split("\r\n");
+    lines.next()?; // request line
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value.trim().to_ascii_lowercase());
+        }
+    }
+    None
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -305,8 +323,10 @@ fn is_running(port: u16) -> bool {
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
-    let req = b"GET /version.json HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-    if stream.write_all(req).is_err() {
+    let req = format!(
+        "GET /version.json HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
         return false;
     }
     let mut buf = [0u8; 512];
@@ -352,6 +372,26 @@ fn handle_connection(mut stream: TcpStream) {
             "text/plain; charset=utf-8",
             b"Method Not Allowed",
             false,
+        );
+        return;
+    }
+
+    // Only answer requests addressed to this local server. This blocks DNS
+    // rebinding from a website that resolves its own host name to 127.0.0.1.
+    let port = stream.local_addr().map(|addr| addr.port()).unwrap_or(0);
+    let host = request_header(&req, "host").unwrap_or_default();
+    let allowed_host = host == "127.0.0.1"
+        || host == "localhost"
+        || host == format!("127.0.0.1:{port}")
+        || host == format!("localhost:{port}");
+    if !allowed_host {
+        respond(
+            &mut stream,
+            403,
+            "Forbidden",
+            "text/plain; charset=utf-8",
+            b"Forbidden",
+            head_only,
         );
         return;
     }

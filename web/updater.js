@@ -96,6 +96,14 @@ function initHomeActions() {
     document.body.classList.add('app-native');
     return;
   }
+  // Windows desktop build: no website download/repo buttons. Cloud sync and the
+  // update checker are off there, so hide the rows that open them.
+  if (window.LABU_DESKTOP) {
+    wrap.remove();
+    const checkRow = document.getElementById('checkUpdateRow'); if (checkRow) checkRow.remove();
+    const accountRow = document.querySelector('[data-action="openAdminAccountFromSettings"]'); if (accountRow) accountRow.remove();
+    return;
+  }
   const apk = document.getElementById('homeApkBtn'); if (apk) apk.href = apkDownloadUrl();
   const repo = document.getElementById('homeRepoBtn'); if (repo) repo.href = githubRepoUrl();
   wrap.hidden = false; // markup ships hidden; the website is the only place that shows it

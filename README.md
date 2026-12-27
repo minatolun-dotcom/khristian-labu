@@ -24,10 +24,10 @@ Find a hymn by number, title, or lyric in seconds. Read the lyrics, view the pri
 - 19 songbooks across 7 Kuki, Zomi, Zou, and Mizo collections
 - Search titles, lyrics, authors, and numbers in every songbook
 - Lyrics, printed solfa sheets, and chord charts for each song
-- Full offline access on the web and Android
+- Full offline access on the web, Android, and Windows
 - Favorites, recent songs, and playlists
 - Share a song as text or an image on WhatsApp
-- Optional Google sign-in to sync across devices
+- Optional Google sign-in to sync across devices on the web and Android
 - Dark and light themes
 - Slide Studio to build an event, edit slides, and project a service
 
@@ -39,7 +39,7 @@ Find a hymn by number, title, or lyric in seconds. Read the lyrics, view the pri
 
 - **Web:** open [labu.lengkhawm.online](https://labu.lengkhawm.online/) in any browser. Add it to your home screen for offline use.
 - **Android:** download the latest APK from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases).
-- **Windows:** download `khristian-labu-windows-x64-portable.exe` from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases) and run it. It is one file. It needs no install and no network.
+- **Windows:** download `khristian-labu-windows-x64-portable.exe` from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases) and run it. It is one file. It needs no install and no network. Your favorites, playlists, and settings stay in the `KhristianLabu-data` folder beside the app. The file is not signed, so Windows may show a warning: choose **More info → Run anyway**.
 
 ## License
 

@@ -409,7 +409,8 @@ function renderHeaderAccount() {
   });
   if (mobileMenu) mobileMenu.innerHTML = headerAccountHTML(false);
   if (!wrap) return;
-  wrap.classList.remove('is-hidden');
+  if (window.LABU_DESKTOP) wrap.classList.add('is-hidden');
+  else wrap.classList.remove('is-hidden');
   const btn = document.getElementById('headerAccountBtn');
   const menu = document.getElementById('headerAccountMenu');
   const dot = document.getElementById('headerAccountDot');
