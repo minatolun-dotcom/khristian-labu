@@ -26,6 +26,10 @@ dist/
 *.xapk
 *.zip
 
+# ─── desktop app build output ───
+desktop/bundle/
+desktop/target/
+
 # ─── raw ingestion sources (only sources/mizo is tracked) ───
 sources/ehymn/
 sources/kbc/

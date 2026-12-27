@@ -1,0 +1,112 @@
+name: Build and publish Windows portable app
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check version consistency
+        shell: pwsh
+        run: |
+          $web = (Get-Content web/version.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path desktop/Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "version.json=$web Cargo.toml=$cargo"
+          if ($web -ne $cargo) { throw "version.json ($web) does not match desktop/Cargo.toml ($cargo)" }
+
+      - name: Build web bundle for desktop
+        run: npm run build:desktop
+
+      - name: Build portable exe
+        run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Smoke test the portable exe
+        shell: pwsh
+        run: |
+          $exe = "desktop\target\release\khristian-labu.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          $proc = Start-Process -FilePath $exe -ArgumentList "--no-open","--port","47899" -PassThru
+          try {
+            $base = "http://127.0.0.1:47899"
+            $ok = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try {
+                $r = Invoke-WebRequest -UseBasicParsing -Uri "$base/version.json" -TimeoutSec 2
+                if ($r.StatusCode -eq 200 -and $r.Content -match '"version"') { $ok = $true; break }
+              } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ok) { throw "Local server did not start" }
+            $index = Invoke-WebRequest -UseBasicParsing -Uri "$base/" -TimeoutSec 5
+            if ($index.Content -notmatch 'Khristian Labu') { throw "index.html was not served" }
+            foreach ($path in @("groups.json", "songs.json.gzip", "assets/fonts/inter-400.woff2", "assets/solfa/BL_1-t1.avif")) {
+              $res = Invoke-WebRequest -UseBasicParsing -Uri "$base/$path" -TimeoutSec 10
+              if ($res.StatusCode -ne 200) { throw "$path returned $($res.StatusCode)" }
+              Write-Host "$path -> 200 ($($res.RawContentLength) bytes)"
+            }
+            Write-Host "Smoke test passed"
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Content web/version.json -Raw | ConvertFrom-Json).version
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $exe = "desktop\target\release\khristian-labu.exe"
+          $asset = "release-assets\khristian-labu-windows-x64-portable.exe"
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Copy-Item -Force $exe $asset
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item $asset).Length
+          Write-Host "Portable exe: $([math]::Round($size/1MB,1)) MB, sha256 $hash"
+          $tag = "v$env:VERSION"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "Khristian Labu $env:VERSION" --notes "Portable Windows app and Android APK." --latest
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -ne 0) { throw "Release $tag was not created" }
+          }
+          gh release upload $tag $asset --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Upload of $asset failed" }
+          $body = gh release view $tag --json body -q .body
+          if ($LASTEXITCODE -ne 0) { $body = "" }
+          if ($body -notmatch 'khristian-labu-windows-x64-portable\.exe') {
+            $note = "Windows portable app: download khristian-labu-windows-x64-portable.exe and run it. One file, no install, no network needed."
+            $newBody = $body.TrimEnd() + "`n`n" + $note
+            gh release edit $tag --notes $newBody --latest
+          } else {
+            gh release edit $tag --latest
+          }

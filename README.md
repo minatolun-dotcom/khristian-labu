@@ -39,6 +39,7 @@ Find a hymn by number, title, or lyric in seconds. Read the lyrics, view the pri
 
 - **Web:** open [labu.lengkhawm.online](https://labu.lengkhawm.online/) in any browser. Add it to your home screen for offline use.
 - **Android:** download the latest APK from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases).
+- **Windows:** download `khristian-labu-windows-x64-portable.exe` from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases) and run it. It is one file. It needs no install and no network.
 
 ## License
 
