@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import solfa_transcribe as T  # noqa: E402
 import build_solfa as B  # noqa: E402
 
-OUT = ROOT / "chord-suggestions.json"
+OUT = ROOT / "web" / "chord-suggestions.json"
 
 PC = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "Fb": 4,
       "E#": 5, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8, "Ab": 8, "A": 9,
@@ -339,7 +339,7 @@ def main():
     rows = B.load_rows()
     plan = B.build_plan(rows)
     songs = {s["id"]: s for s in json.loads(T.SONGS.read_text())["BL"]["songs"]}
-    charts = json.loads((ROOT / "chords.json").read_text())
+    charts = json.loads((ROOT / "web" / "chords.json").read_text())
 
     wanted = [args.dump] if args.dump else list(songs)
     out, skipped = {}, 0

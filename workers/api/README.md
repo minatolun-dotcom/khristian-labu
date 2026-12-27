@@ -87,7 +87,7 @@ cannot reach the API at all (older builds showed a bare "Failed to fetch"; curre
 ones say the cloud is unreachable). That happened to both `labu-api` and
 `labu-api-staging` on 2026-12-02; the D1 databases, Pages and R2 were untouched.
 The full write-up, including the revoked CI token that hid the outage, is the
-2026-12-02 entry in `CLOUDFLARE-MIGRATION.md`.
+2026-12-02 entry in `docs/CLOUDFLARE-MIGRATION.md`.
 
 - **Detection:** `.github/workflows/api-health.yml` runs `npm run health:api`
   every hour against the public hostnames and fails the job. Locally:

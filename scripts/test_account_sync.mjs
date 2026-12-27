@@ -8,6 +8,7 @@ import path from 'path';
 import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
+const WEB = path.join(ROOT, 'web');
 const MIME = {
   '.html': 'text/html', '.json': 'application/json', '.gzip': 'application/gzip',
   '.png': 'image/png', '.js': 'text/javascript', '.css': 'text/css',
@@ -17,7 +18,8 @@ const MIME = {
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.resolve(ROOT, '.' + p);
+  const base = p.startsWith('/assets/') ? ROOT : WEB;
+  const file = path.resolve(base, '.' + p);
   if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404); res.end(); return;
   }

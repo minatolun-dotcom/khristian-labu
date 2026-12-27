@@ -42,8 +42,10 @@ const FILES = [
 
 const HEADERS = path.join(ROOT, 'pages', '_headers');
 
+const SRC = path.join(ROOT, 'web');
+
 for (const rel of FILES) {
-  const file = path.join(ROOT, rel);
+  const file = path.join(SRC, rel);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
     throw new Error(`Missing required web file: ${rel}`);
   }
@@ -57,7 +59,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
 for (const rel of FILES) {
-  fs.copyFileSync(path.join(ROOT, rel), path.join(OUT, rel));
+  fs.copyFileSync(path.join(SRC, rel), path.join(OUT, rel));
 }
 fs.copyFileSync(HEADERS, path.join(OUT, '_headers'));
 

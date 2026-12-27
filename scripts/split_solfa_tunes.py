@@ -34,7 +34,7 @@ def main():
 
     rows = B.load_rows()
     plan = B.build_plan(rows)
-    songs = json.loads((B.ROOT / "songs.json").read_text())["BL"]["songs"]
+    songs = json.loads((B.ROOT / "web" / "songs.json").read_text())["BL"]["songs"]
     by_num = {str(s["number"]): s for s in songs}
 
     pdf = B.pdfium.PdfDocument(str(B.PDF))

@@ -7,16 +7,17 @@ so this tool no longer bakes data into index.html. Its job is to:
   2. Guarantee index.html is in fetch mode (no inline DEFAULT_SONGS blob),
      so an accidental re-embed can never blow the localStorage quota.
 
-Run: python build_admin.py
+Run: python3 scripts/build_admin.py
 """
 import json, re, os, sys
 
 sys.stdout.reconfigure(encoding='utf-8')
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEB = os.path.join(ROOT, 'web')
 
 
 def main():
-    with open(os.path.join(ROOT, 'songs.json'), encoding='utf-8') as f:
+    with open(os.path.join(WEB, 'songs.json'), encoding='utf-8') as f:
         data = json.load(f)
 
     assert 'groups' in data, "songs.json is missing the 'groups' array"
@@ -30,7 +31,7 @@ def main():
     print(f"songs.json OK: {total} songs across {len(groups)} main songbooks / {len(book_codes)} sub-books")
 
     # Ensure index.html stays in fetch mode (no inline corpus).
-    p = os.path.join(ROOT, 'index.html')
+    p = os.path.join(WEB, 'index.html')
     html = open(p, encoding='utf-8').read()
     stripped = re.sub(
         r'const DEFAULT_SONGS = .*?;\nlet SONGS = \{\};',

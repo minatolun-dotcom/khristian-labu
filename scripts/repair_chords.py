@@ -28,8 +28,8 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CHORDS = ROOT / "chords.json"
-SONGS = ROOT / "songs.json"
+CHORDS = ROOT / "web" / "chords.json"
+SONGS = ROOT / "web" / "songs.json"
 
 PC = {
     "C": 0, "B#": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4,

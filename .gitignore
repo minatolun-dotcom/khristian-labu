@@ -43,3 +43,22 @@ d1/
 solfa-hd/
 .solfa-build*.json
 .setup-token.local
+
+# ─── local tooling, scratch outputs and downloaded builds ───
+.agents/
+.posit/
+.tabnine/
+.impeccable/
+.hyperframes/
+agent/
+brag-output*/
+__pycache__/
+scripts/__pycache__/
+security-audit/
+Tonic Solfa/
+*.apk
+client_secret_*.json
+skills-lock.json
+design-lab.*
+mobile-lab.*
+settings-samples.html

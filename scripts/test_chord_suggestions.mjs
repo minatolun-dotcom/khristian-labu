@@ -23,8 +23,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const suggestionsFile = path.join(root, 'chord-suggestions.json');
-const songs = JSON.parse(fs.readFileSync(path.join(root, 'songs.json'), 'utf8')).BL.songs;
+const suggestionsFile = path.join(root, 'web', 'chord-suggestions.json');
+const songs = JSON.parse(fs.readFileSync(path.join(root, 'web', 'songs.json'), 'utf8')).BL.songs;
 const byId = new Map(songs.map((song) => [song.id, song]));
 
 const raw = fs.readFileSync(suggestionsFile, 'utf8');

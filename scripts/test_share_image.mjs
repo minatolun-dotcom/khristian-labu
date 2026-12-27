@@ -12,11 +12,12 @@ import http from 'http'; import fs from 'fs'; import path from 'path';
 import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
+const WEB = path.join(ROOT, 'web');
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.gzip': 'application/gzip', '.png': 'image/png', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.join(ROOT, p);
+  const file = p.startsWith('/assets/') ? path.join(ROOT, p) : path.join(WEB, p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);

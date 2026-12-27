@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
+const WEB = path.join(ROOT, 'web');
 const API = (process.env.LABU_API_URL || 'https://api-staging.labu.lengkhawm.online').replace(/\/+$/, '');
 const devVars = Object.fromEntries(
   fs.existsSync('workers/api/.dev.vars')
@@ -24,7 +25,8 @@ const MIME = { '.html': 'text/html', '.json': 'application/json', '.gzip': 'appl
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.resolve(ROOT, '.' + p);
+  const base = p.startsWith('/assets/') ? ROOT : WEB;
+  const file = path.resolve(base, '.' + p);
   if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);

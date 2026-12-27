@@ -12,7 +12,8 @@ A top-level "groups" array describes the 3 main songbooks + their sub-divisions.
 """
 import json, re, html, os, gzip, hashlib
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEB = os.path.join(ROOT, 'web')
 
 # shared: a verse-start is "N." / "N) " / "N " followed by text, but NOT a bible
 # reference like "2 Kor. 5:14" (which belongs in the preface and must stay).
@@ -543,7 +544,7 @@ def zou_books(path):
     return books
 
 def main():
-    songs = load('songs.json')
+    songs = load('web/songs.json')
     groups = [
         {'id': 'kl',   'name': 'Khristian Labu (EBC)',          'icon': '', 'desc': 'Biakna leh Phatna',        'books': ['B&P', 'BL', 'PN', 'SM']},
         {'id': 'kbc',  'name': 'Houbungla leh Ladeilhen (KBC)',    'icon': '', 'desc': 'KBC literature',             'books': ['HB', 'LD', 'LC']},
@@ -606,12 +607,12 @@ def main():
             bk = songs.get(code, {})
             books.append({'code': code, 'name': (bk.get('info') or {}).get('name', code), 'count': len(bk.get('songs', []))})
         meta.append({'id': g['id'], 'name': g['name'], 'desc': g.get('desc', ''), 'icon': g.get('icon', ''), 'books': books})
-    with open(os.path.join(ROOT, 'groups.json'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(WEB, 'groups.json'), 'w', encoding='utf-8') as f:
         json.dump({'groups': meta, 'dataHash': data_hash}, f, ensure_ascii=False, separators=(',', ':'))
 
-    with open(os.path.join(ROOT, 'songs.json'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(WEB, 'songs.json'), 'w', encoding='utf-8') as f:
         f.write(payload)
-    with gzip.open(os.path.join(ROOT, 'songs.json.gzip'), 'wt', encoding='utf-8') as f:
+    with gzip.open(os.path.join(WEB, 'songs.json.gzip'), 'wt', encoding='utf-8') as f:
         f.write(payload)
 
     total = sum(len(songs[k]['songs']) for g in groups for k in g['books'])

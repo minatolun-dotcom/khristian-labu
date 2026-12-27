@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const audit = path.join(root, 'scripts', 'chord_audit.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'labu-audit-test-'));
+// chord_audit.mjs reads data from web/ relative to its working directory.
+fs.mkdirSync(path.join(tmp, 'web'), { recursive: true });
 
 const songs = {
   BL: {
@@ -34,8 +36,8 @@ const charts = {
 };
 
 try {
-  fs.writeFileSync(path.join(tmp, 'songs.json'), JSON.stringify(songs));
-  fs.writeFileSync(path.join(tmp, 'chords.json'), JSON.stringify(charts));
+  fs.writeFileSync(path.join(tmp, 'web', 'songs.json'), JSON.stringify(songs));
+  fs.writeFileSync(path.join(tmp, 'web', 'chords.json'), JSON.stringify(charts));
   const out = path.join(tmp, 'audit.json');
   execFileSync(process.execPath, [audit, `--json=${out}`], { cwd: tmp, stdio: 'pipe' });
   const { summary, rows } = JSON.parse(fs.readFileSync(out, 'utf8'));

@@ -9,6 +9,7 @@ import path from 'path';
 import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
+const WEB = path.join(ROOT, 'web');
 const MIME = {
   '.html': 'text/html', '.json': 'application/json', '.gzip': 'application/gzip',
   '.png': 'image/png', '.js': 'text/javascript', '.css': 'text/css',
@@ -18,7 +19,8 @@ const MIME = {
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.resolve(ROOT, '.' + p);
+  const base = p.startsWith('/assets/') ? ROOT : WEB;
+  const file = path.resolve(base, '.' + p);
   if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404); res.end(); return;
   }
@@ -49,8 +51,8 @@ const check = (name, condition, detail = '') => {
   if (!condition) failed = true;
 };
 
-const indexSource = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const appSource = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+const appSource = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
 const headersSource = fs.readFileSync(path.join(ROOT, 'pages', '_headers'), 'utf8');
 const scriptSrc = (headersSource.match(/script-src[^;]*/) || [''])[0];
 check('HTML has no inline event handlers', !/\son(?:click|input|change|keydown|keyup|submit)\s*=/i.test(indexSource));

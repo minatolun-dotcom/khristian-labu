@@ -17,7 +17,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT_REAL = os.path.realpath(ROOT)
+WEB = os.path.join(ROOT, 'web')
+WEB_REAL = os.path.realpath(WEB)
 ASSETS_REAL = os.path.realpath(os.path.join(ROOT, 'assets'))
 
 PUBLIC_FILES = {
@@ -59,10 +60,11 @@ def is_public_path(raw_path):
     if not parts:
         return True  # / serves index.html
     rel = '/'.join(parts)
-    candidate = os.path.realpath(os.path.join(ROOT, *parts))
     if rel in PUBLIC_FILES:
-        return candidate.startswith(ROOT_REAL + os.sep) and os.path.isfile(candidate)
+        candidate = os.path.realpath(os.path.join(WEB, *parts))
+        return candidate.startswith(WEB_REAL + os.sep) and os.path.isfile(candidate)
     if rel.startswith('assets/'):
+        candidate = os.path.realpath(os.path.join(ROOT, *parts))
         return candidate.startswith(ASSETS_REAL + os.sep) and os.path.isfile(candidate)
     return False
 
@@ -103,6 +105,15 @@ class NoStoreHandler(SimpleHTTPRequestHandler):
             self.send_error(404, 'Not Found')
             return
         super().do_HEAD()
+
+    def translate_path(self, path):
+        p = urlsplit(path).path
+        rel = unquote(p).lstrip('/')
+        if not rel:
+            rel = 'index.html'
+        if rel.startswith('assets/'):
+            return os.path.join(ROOT, *rel.split('/'))
+        return os.path.join(WEB, *rel.split('/'))
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store, must-revalidate')
@@ -153,7 +164,7 @@ def parse_args(argv):
 
 def main():
     port, host = parse_args(sys.argv[1:])
-    handler = partial(NoStoreHandler, directory=ROOT)
+    handler = partial(NoStoreHandler, directory=WEB)
     with ThreadingHTTPServer((host, port), handler) as httpd:
         print(f'serving public web files from {ROOT} at http://localhost:{port} (no-store)', flush=True)
         if host == '0.0.0.0':

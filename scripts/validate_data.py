@@ -9,8 +9,9 @@ def check(name, cond, detail=''):
     print(f"{tag}  {name}{(' — ' + detail) if detail and not cond else ''}")
     if not cond: fails.append(name)
 
-data = json.load(open(os.path.join(ROOT, 'songs.json'), encoding='utf-8'))
-meta = json.load(open(os.path.join(ROOT, 'groups.json'), encoding='utf-8'))
+WEB = os.path.join(ROOT, 'web')
+data = json.load(open(os.path.join(WEB, 'songs.json'), encoding='utf-8'))
+meta = json.load(open(os.path.join(WEB, 'groups.json'), encoding='utf-8'))
 
 # 1. top-level structure
 check('songs.json has groups', 'groups' in data and isinstance(data['groups'], list))
@@ -95,8 +96,8 @@ check('every key is empty or names a note', not bad_keys, str(bad_keys[:5]))
 print(f"  -> {total} songs validated; {no_number} songs without a number (by design, app falls back to list index)")
 
 # 5. gzip matches plain
-plain = open(os.path.join(ROOT, 'songs.json'), 'rb').read()
-gz = gzip.open(os.path.join(ROOT, 'songs.json.gzip'), 'rb').read()
+plain = open(os.path.join(WEB, 'songs.json'), 'rb').read()
+gz = gzip.open(os.path.join(WEB, 'songs.json.gzip'), 'rb').read()
 check('songs.json.gzip decompresses to identical bytes', gz == plain, f'{len(plain)} vs {len(gz)}')
 check('groups.json has a corpus hash', isinstance(meta.get('dataHash'), str) and len(meta['dataHash']) == 16)
 check('groups.json corpus hash matches songs.json', meta.get('dataHash') == hashlib.sha256(plain).hexdigest()[:16], 'run merge_songbooks.py')
@@ -104,7 +105,7 @@ check('groups.json corpus hash matches songs.json', meta.get('dataHash') == hash
 # 6. config files parse
 for f in ['groups.json', 'manifest.webmanifest', 'version.json']:
     try:
-        json.load(open(os.path.join(ROOT, f), encoding='utf-8'))
+        json.load(open(os.path.join(WEB, f), encoding='utf-8'))
         check(f'{f} parses', True)
     except Exception as e:
         check(f'{f} parses', False, str(e))

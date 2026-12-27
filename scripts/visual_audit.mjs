@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 import http from 'http'; import fs from 'fs'; import path from 'path';
 
 const ROOT = process.cwd();
+const WEB = path.join(ROOT, 'web');
 const OUT = path.join(ROOT, 'shots', 'audit');
 fs.mkdirSync(OUT, { recursive: true });
 const MIME = { '.html': 'text/html', '.json': 'application/json', '.gzip': 'application/gzip', '.png': 'image/png', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -15,7 +16,7 @@ const MIME = { '.html': 'text/html', '.json': 'application/json', '.gzip': 'appl
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.join(ROOT, p);
+  const file = p.startsWith('/assets/') ? path.join(ROOT, p) : path.join(WEB, p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);

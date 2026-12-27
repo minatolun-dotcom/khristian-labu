@@ -12,8 +12,8 @@ import fs from 'fs';
 import path from 'path';
 
 const ROOT = process.cwd();
-const songs = JSON.parse(fs.readFileSync(path.join(ROOT, 'songs.json'), 'utf8'));
-const charts = JSON.parse(fs.readFileSync(path.join(ROOT, 'chords.json'), 'utf8'));
+const songs = JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'songs.json'), 'utf8'));
+const charts = JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'chords.json'), 'utf8'));
 const TOP = Number((process.argv.find(a => a.startsWith('--top=')) || '').split('=')[1] || 30);
 const JSON_OUT = (process.argv.find(a => a.startsWith('--json=')) || '').split('=')[1] || '';
 

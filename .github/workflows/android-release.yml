@@ -86,8 +86,8 @@ jobs:
       - name: Check version consistency
         run: |
           set -euo pipefail
-          JSON_VERSION=$(node -p "require('./version.json').version")
-          APP_VERSION=$(sed -nE "s/^const APP_VERSION = '([^']+)';.*/\1/p" app.js | head -1)
+          JSON_VERSION=$(node -p "require('./web/version.json').version")
+          APP_VERSION=$(sed -nE "s/^const APP_VERSION = '([^']+)';.*/\1/p" web/app.js | head -1)
           echo "version.json=$JSON_VERSION app.js=$APP_VERSION build.gradle=$VERSION_NAME ($VERSION_CODE)"
           if [ "$JSON_VERSION" != "$VERSION_NAME" ]; then
             echo "version.json ($JSON_VERSION) does not match versionName ($VERSION_NAME)"

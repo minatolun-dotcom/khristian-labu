@@ -675,7 +675,7 @@ def main():
 
     rows = load_rows()
     plan = build_plan(rows)
-    songs = json.loads((ROOT / "songs.json").read_text())["BL"]["songs"]
+    songs = json.loads((ROOT / "web" / "songs.json").read_text())["BL"]["songs"]
     song_ids = [s["id"] for s in songs]
     only = {x.strip() for x in args.only.split(",") if x.strip()}
 

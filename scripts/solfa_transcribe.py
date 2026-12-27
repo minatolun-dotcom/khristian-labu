@@ -49,7 +49,7 @@ import build_solfa as B  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PDF = ROOT / "Tonic Solfa" / "Biakna Late.pdf"
-SONGS = ROOT / "songs.json"
+SONGS = ROOT / "web" / "songs.json"
 
 # code -> scale degree (1..7)
 DEGREE = {

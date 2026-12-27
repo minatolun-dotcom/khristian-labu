@@ -9,7 +9,8 @@ const { chromium } = require('playwright');
 import http from 'http'; import fs from 'fs'; import path from 'path';
 
 const ROOT = process.cwd();
-const CORPUS_DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'songs.json'), 'utf8'));
+const WEB = path.join(ROOT, 'web');
+const CORPUS_DATA = JSON.parse(fs.readFileSync(path.join(WEB, 'songs.json'), 'utf8'));
 const CORPUS = (() => {
   const groups = Array.isArray(CORPUS_DATA.groups) ? CORPUS_DATA.groups : [];
   let songCount = 0;
@@ -27,7 +28,7 @@ const MIME = { '.html': 'text/html', '.json': 'application/json', '.gzip': 'appl
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const file = path.join(ROOT, p);
+  const file = p.startsWith('/assets/') ? path.join(ROOT, p) : path.join(WEB, p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);
@@ -2029,7 +2030,7 @@ await section('data failure', async () => {
   const failServer = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);
     if (p === '/') p = '/index.html';
-    const file = path.join(ROOT, p);
+    const file = p.startsWith('/assets/') ? path.join(ROOT, p) : path.join(WEB, p);
     if (p.endsWith('songs.json') || p.endsWith('songs.json.gzip') || p.endsWith('groups.json')) {
       corpusFails++;
       if (corpusFails <= 3) { res.writeHead(503); res.end('down'); return; } // fail the whole first attempt (meta + gzip + json), recover for the retry

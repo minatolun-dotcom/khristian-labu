@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const envPath = join(root, '.env');
-const appPath = join(root, 'app.js');
+const appPath = join(root, 'web', 'app.js');
 
 const env = {};
 if (existsSync(envPath)) {
