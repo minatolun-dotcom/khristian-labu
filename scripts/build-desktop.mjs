@@ -30,16 +30,9 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 copy(DIST, OUT);
 
-// Desktop flags: the app is fully offline, so cloud sync is off, and the
-// website-only buttons and Android-only update row are hidden by the page.
-const indexPath = path.join(OUT, 'index.html');
-let html = fs.readFileSync(indexPath, 'utf8');
-if (!/<head[^>]*>/i.test(html)) throw new Error('desktop bundle index.html has no <head>');
-if (!html.includes('window.LABU_DESKTOP')) {
-  const flags = '<script>window.LABU_DESKTOP = true; window.LABU_CLOUD_API = \'\';</script>';
-  html = html.replace(/<head[^>]*>/i, match => match + '\n' + flags);
-  fs.writeFileSync(indexPath, html);
-}
+// Desktop flags (window.LABU_DESKTOP, window.LABU_CLOUD_API) are set by the
+// shell's injected script (desktop/src/bridge.js) before any page script runs.
+// The bundle is the plain web app.
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

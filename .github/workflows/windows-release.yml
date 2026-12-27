@@ -40,6 +40,12 @@ jobs:
           if ($web -ne $cargo) { throw "version.json ($web) does not match desktop/Cargo.toml ($cargo)" }
           if ($web -ne $app) { throw "version.json ($web) does not match app.js APP_VERSION ($app)" }
 
+      - name: Test the desktop bridge script
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install chromium
+          node scripts/test_desktop_bridge.mjs
+
       - name: Build web bundle for desktop
         run: npm run build:desktop
 
@@ -51,28 +57,24 @@ jobs:
         run: |
           $exe = "desktop\target\release\khristian-labu.exe"
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
-          $proc = Start-Process -FilePath $exe -ArgumentList "--no-open","--port","47899" -PassThru
-          try {
-            $base = "http://127.0.0.1:47899"
-            $ok = $false
-            for ($i = 0; $i -lt 40; $i++) {
-              try {
-                $r = Invoke-WebRequest -UseBasicParsing -Uri "$base/version.json" -TimeoutSec 2
-                if ($r.StatusCode -eq 200 -and $r.Content -match '"version"') { $ok = $true; break }
-              } catch { Start-Sleep -Milliseconds 500 }
-            }
-            if (-not $ok) { throw "Local server did not start" }
-            $index = Invoke-WebRequest -UseBasicParsing -Uri "$base/" -TimeoutSec 5
-            if ($index.Content -notmatch 'Khristian Labu') { throw "index.html was not served" }
-            foreach ($path in @("groups.json", "songs.json.gzip", "assets/fonts/inter-400.woff2", "assets/solfa/BL_1-t1.avif")) {
-              $res = Invoke-WebRequest -UseBasicParsing -Uri "$base/$path" -TimeoutSec 10
-              if ($res.StatusCode -ne 200) { throw "$path returned $($res.StatusCode)" }
-              Write-Host "$path -> 200 ($($res.RawContentLength) bytes)"
-            }
-            Write-Host "Smoke test passed"
-          } finally {
+          $out = Join-Path $env:RUNNER_TEMP "labu-smoke.json"
+          Remove-Item -Force -ErrorAction SilentlyContinue $out
+          $proc = Start-Process -FilePath $exe -ArgumentList "--smoke-test","--smoke-output",$out -PassThru
+          if (-not $proc.WaitForExit(150000)) {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Smoke test timed out"
           }
+          $code = $proc.ExitCode
+          if (-not (Test-Path $out)) { throw "Smoke test wrote no report (exit $code)" }
+          $report = Get-Content $out -Raw
+          Write-Host $report
+          if ($code -ne 0) { throw "Smoke test failed with exit code $code" }
+          $json = $report | ConvertFrom-Json
+          if (-not $json.ok) { throw "Smoke test report is not ok" }
+          if (-not $json.checks.openedSong -or -not $json.checks.saved -or -not $json.checks.popupLoaded -or -not $json.checks.popupClosed) {
+            throw "Smoke test checks failed"
+          }
+          Write-Host "Smoke test passed"
 
       - name: Read version
         id: version

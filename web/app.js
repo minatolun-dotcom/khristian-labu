@@ -133,7 +133,7 @@ function showUpdateReadyToast() {
 // ponytail: register the service worker at script top (not after init()'s async
 // chain) — waiting for 'load' inside init() races the load event on fast/offline
 // connections, which could silently skip registration and break offline support.
-if ('serviceWorker' in navigator && !window.Capacitor) {
+if ('serviceWorker' in navigator && !window.Capacitor && !window.LABU_DESKTOP) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then(reg => {
       if (reg.waiting) showUpdateReadyToast();

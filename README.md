@@ -39,7 +39,7 @@ Find a hymn by number, title, or lyric in seconds. Read the lyrics, view the pri
 
 - **Web:** open [labu.lengkhawm.online](https://labu.lengkhawm.online/) in any browser. Add it to your home screen for offline use.
 - **Android:** download the latest APK from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases).
-- **Windows:** download `khristian-labu-windows-x64-portable.exe` from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases) and run it. It is one file. It needs no install and no network. Your favorites, playlists, and settings stay in the `KhristianLabu-data` folder beside the app. The file is not signed, so Windows may show a warning: choose **More info → Run anyway**.
+- **Windows:** download `khristian-labu-windows-x64-portable.exe` from [Releases](https://github.com/minatolun-dotcom/khristian-labu/releases) and run it. It is one file with its own app window. It needs no install, no network, and no browser: the window uses Microsoft Edge WebView2, which is part of Windows 11 and up-to-date Windows 10 (if it is missing, the app tells you how to install it). Saving a song image, solfa sheet, or slide opens a normal Windows **Save** dialog. Presenter and projector windows open as normal windows, and projection uses your monitors directly. Your favorites, playlists, and settings stay in the `KhristianLabu-data` folder beside the app. Older builds kept their data in that folder's `profile` subfolder; this build starts with a fresh profile there. The file is not signed, so Windows may show a warning: choose **More info → Run anyway**.
 
 ## License
 

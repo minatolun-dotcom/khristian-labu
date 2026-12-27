@@ -2,501 +2,837 @@
 //! Khristian Labu portable desktop app.
 //!
 //! The web app (HTML, JS, JSON corpus, fonts and solfa sheets) is embedded in
-//! this exe. On launch the exe serves those files on 127.0.0.1 and opens the
-//! app in its own browser window with a private profile stored next to the exe.
-//! No install, no account, and no network are needed to read the songbook.
+//! this exe. The exe hosts it in its own native window using the web engine
+//! built into Windows (WebView2 via wry) and serves the embedded files over a
+//! private `labu://` scheme. No browser, no local server, and no network are
+//! needed to read the songbook. App data (favorites, playlists, settings and
+//! the WebView profile) stays in `KhristianLabu-data` beside the exe.
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::process::Child;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+mod assets;
+mod bridge;
+mod platform;
 
-mod embedded {
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::monitor::MonitorHandle;
+use tao::window::{Fullscreen, Icon, Window, WindowBuilder, WindowId};
+use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
+
+pub mod embedded {
     include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 }
-
-const DEFAULT_PORT: u16 = 47823;
-// Fallback when the app runs in the user's normal browser (no tracked window):
-// stop the helper after 6 hours without a request.
-const BROWSER_IDLE_EXIT_SECS: u64 = 6 * 60 * 60;
-// Safety net for the app window: never keep serving after 24 hours of silence.
-const TRACKED_IDLE_EXIT_SECS: u64 = 24 * 60 * 60;
-
-static LAST_REQUEST: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    Window,
-    Browser,
-    ServerOnly,
+mod icon {
+    include!(concat!(env!("OUT_DIR"), "/icon.rs"));
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-enum Launch {
-    Window(Child),
-    Browser,
-    None,
+const APP_TITLE: &str = "Khristian Labu";
+/// URL scheme used to load app pages inside the webview. wry maps it to
+/// `http://labu.localhost` on Windows and keeps `labu://localhost` elsewhere.
+const APP_BASE: &str = "labu://localhost";
+const WINDOWS_ORIGIN: &str = "http://labu.localhost";
+#[cfg(windows)]
+const APP_ORIGIN: &str = "http://labu.localhost";
+#[cfg(not(windows))]
+const APP_ORIGIN: &str = "labu://localhost";
+
+const MAIN_WINDOW_W: f64 = 1360.0;
+const MAIN_WINDOW_H: f64 = 900.0;
+const MIN_W: f64 = 800.0;
+const MIN_H: f64 = 600.0;
+const POPUP_W: f64 = 960.0;
+const POPUP_H: f64 = 540.0;
+const SMOKE_TIMEOUT_SECS: u64 = 90;
+
+#[derive(Debug, PartialEq, Default)]
+struct Options {
+    smoke_test: bool,
+    smoke_output: Option<PathBuf>,
+    help: bool,
+    version: bool,
+}
+
+impl Options {
+    fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options, String> {
+        let mut opts = Options::default();
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--smoke-test" => opts.smoke_test = true,
+                "--smoke-output" => {
+                    let v = it
+                        .next()
+                        .ok_or_else(|| "--smoke-output needs a file path".to_string())?;
+                    opts.smoke_output = Some(PathBuf::from(v));
+                }
+                "--help" | "-h" => opts.help = true,
+                "--version" => opts.version = true,
+                other => return Err(format!("Unknown option: {other}")),
+            }
+        }
+        Ok(opts)
+    }
+}
+
+fn usage() -> String {
+    format!(
+        "Khristian Labu {}\n\nUsage:\n  khristian-labu-windows-x64-portable.exe                 Open the app\n  khristian-labu-windows-x64-portable.exe --smoke-test    Run the built-in self test\n  khristian-labu-windows-x64-portable.exe --help          Show this help\n",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+enum UserEvent {
+    Ipc {
+        window_id: WindowId,
+        body: String,
+    },
+    PopupLoaded {
+        opener: WindowId,
+        popup_id: String,
+    },
+    Title {
+        window_id: WindowId,
+        title: String,
+    },
+    OpenExternal(String),
+}
+
+struct AppWindow {
+    window: Window,
+    webview: WebView,
+    custom_id: String,
+    opener: Option<WindowId>,
+    displays: Vec<bridge::DisplayInfo>,
+    current_display: usize,
+    displays_json: String,
+    fullscreen: bool,
+    /// Last logical (CSS pixel) top-left sent for this window.
+    logical_xy: (f64, f64),
+}
+
+struct App {
+    web_context: WebContext,
+    proxy: EventLoopProxy<UserEvent>,
+    windows: HashMap<WindowId, AppWindow>,
+    by_custom_id: HashMap<String, WindowId>,
+    smoke_dir: Option<PathBuf>,
+    smoke_deadline: Option<Instant>,
+    smoke_output: Option<PathBuf>,
+    is_smoke: bool,
+    protocol_registered: bool,
+}
+
+fn app_icon() -> Option<Icon> {
+    Icon::from_rgba(icon::RGBA.to_vec(), icon::WIDTH, icon::HEIGHT).ok()
 }
 
 fn main() {
-    let mut port: Option<u16> = None;
-    let mut no_open = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--no-open" => no_open = true,
-            "--port" => {
-                port = args.next().and_then(|v| v.parse::<u16>().ok());
-                if port.is_none() {
-                    fail("--port needs a number from 1 to 65535");
+    let opts = match Options::parse(std::env::args().skip(1)) {
+        Ok(o) => o,
+        Err(e) => fail(&format!("{e}\n\n{}", usage())),
+    };
+    if opts.help {
+        platform::info_box(APP_TITLE, &usage());
+        return;
+    }
+    if opts.version {
+        platform::info_box(APP_TITLE, &format!("Khristian Labu {}", env!("CARGO_PKG_VERSION")));
+        return;
+    }
+    if !opts.smoke_test && platform::focus_existing_instance() {
+        return;
+    }
+
+    let data_dir = platform::data_dir();
+    let webview_dir = data_dir.join("webview");
+    if let Err(e) = std::fs::create_dir_all(&webview_dir) {
+        fail(&format!("Cannot create the data folder {}: {e}", webview_dir.display()));
+    }
+    let smoke_dir = if opts.smoke_test {
+        let dir = std::env::temp_dir().join(format!("labu-smoke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            fail(&format!("Cannot create the smoke test folder: {e}"));
+        }
+        Some(dir)
+    } else {
+        None
+    };
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let mut main_builder = WindowBuilder::new()
+        .with_title(APP_TITLE)
+        .with_inner_size(LogicalSize::new(MAIN_WINDOW_W, MAIN_WINDOW_H))
+        .with_min_inner_size(LogicalSize::new(MIN_W, MIN_H))
+        .with_visible(false);
+    if let Some(icon) = app_icon() {
+        main_builder = main_builder.with_window_icon(Some(icon));
+    }
+    let main_window = match main_builder.build(&event_loop) {
+        Ok(w) => w,
+        Err(e) => fail(&format!("Cannot create the app window: {e}")),
+    };
+    center_window(&main_window);
+
+    let mut app = App {
+        web_context: WebContext::new(Some(webview_dir)),
+        proxy,
+        windows: HashMap::new(),
+        by_custom_id: HashMap::new(),
+        smoke_dir,
+        smoke_deadline: None,
+        smoke_output: opts.smoke_output.clone(),
+        is_smoke: opts.smoke_test,
+        protocol_registered: false,
+    };
+    if let Err(e) = app.create_main(main_window) {
+        fail(&format!("Cannot open the app window: {e}"));
+    }
+    if app.is_smoke {
+        app.smoke_deadline = Some(Instant::now() + Duration::from_secs(SMOKE_TIMEOUT_SECS));
+    }
+
+    event_loop.run(move |event, elwt, control_flow| {
+        match app.smoke_deadline {
+            Some(deadline) if Instant::now() >= deadline => app.fail_smoke("timeout"),
+            _ => {}
+        }
+        *control_flow = match app.smoke_deadline {
+            Some(deadline) => ControlFlow::WaitUntil(deadline),
+            None => ControlFlow::Wait,
+        };
+        match event {
+            Event::WindowEvent { window_id, event, .. } => {
+                app.on_window_event(window_id, event, control_flow);
+            }
+            Event::UserEvent(ev) => app.on_user_event(ev, elwt, control_flow),
+            _ => {}
+        }
+    });
+}
+
+fn fail(message: &str) -> ! {
+    let detail = format!(
+        "{message}\n\nKhristian Labu needs the Microsoft Edge WebView2 Runtime. It is included with Windows 11 and up-to-date Windows 10.\nIf it is missing, install it from:\n{}",
+        webview2_url()
+    );
+    platform::error_box(APP_TITLE, &detail);
+    #[cfg(windows)]
+    {
+        platform::open_external(platform::WEBVIEW2_URL);
+    }
+    std::process::exit(1);
+}
+
+#[cfg(windows)]
+fn webview2_url() -> &'static str {
+    platform::WEBVIEW2_URL
+}
+
+#[cfg(not(windows))]
+fn webview2_url() -> &'static str {
+    "https://developer.microsoft.com/microsoft-edge/webview2/"
+}
+
+// ─── Pure helpers ────────────────────────────────────────────────────────────
+
+fn is_app_url(url: &str) -> bool {
+    let base = url.split('#').next().unwrap_or(url).trim_end_matches('/');
+    base == APP_BASE
+        || base == WINDOWS_ORIGIN
+        || url.starts_with(&format!("{APP_BASE}/"))
+        || url.starts_with(&format!("{WINDOWS_ORIGIN}/"))
+}
+
+fn valid_popup_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains('\\')
+        && !path.contains('\0')
+        && !path.contains("://")
+}
+
+fn popup_title(path: &str) -> String {
+    let name = path.split(['?', '#']).next().unwrap_or(path);
+    match name {
+        "/projection.html" => "Projector — Khristian Labu".to_string(),
+        "/presenter.html" => "Presenter View — Khristian Labu".to_string(),
+        _ => APP_TITLE.to_string(),
+    }
+}
+
+fn center_window(window: &Window) {
+    let Some(mon) = window.primary_monitor().or_else(|| window.current_monitor()) else {
+        return;
+    };
+    let mon_pos = mon.position();
+    let mon_size = mon.size();
+    let outer = window.outer_size();
+    let x = mon_pos.x + ((mon_size.width as i32 - outer.width as i32) / 2).max(0);
+    let y = mon_pos.y + ((mon_size.height as i32 - outer.height as i32) / 2).max(0);
+    window.set_outer_position(PhysicalPosition::new(x, y));
+}
+
+fn displays_for(window: &Window) -> (Vec<bridge::DisplayInfo>, usize) {
+    let monitors: Vec<MonitorHandle> = window.available_monitors().collect();
+    let primary = window.primary_monitor();
+    let current = window.current_monitor();
+    let matches = |a: &MonitorHandle, b: &MonitorHandle| a.position() == b.position() && a.size() == b.size();
+    if monitors.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let primary_index = primary
+        .as_ref()
+        .and_then(|pm| monitors.iter().position(|m| matches(pm, m)))
+        .unwrap_or(0);
+    let desktop_scale = monitors[primary_index].scale_factor();
+    let mut list = Vec::with_capacity(monitors.len());
+    for (i, m) in monitors.iter().enumerate() {
+        let p = m.position();
+        let s = m.size();
+        let label = m.name().unwrap_or_else(|| format!("Screen {}", i + 1));
+        list.push(bridge::DisplayInfo::from_physical(
+            (p.x, p.y, s.width, s.height),
+            m.scale_factor(),
+            desktop_scale,
+            i == primary_index,
+            label,
+        ));
+    }
+    let current_index = current
+        .as_ref()
+        .and_then(|cm| monitors.iter().position(|m| matches(cm, m)))
+        .unwrap_or(0);
+    (list, current_index)
+}
+
+fn find_monitor(window: &Window, display: &bridge::DisplayInfo) -> Option<MonitorHandle> {
+    window.available_monitors().find(|m| {
+        let p = m.position();
+        let s = m.size();
+        (p.x, p.y, s.width, s.height) == display.physical
+    })
+}
+
+#[cfg(windows)]
+fn choose_save_path(window: &Window, smoke_dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+    if let Some(dir) = smoke_dir {
+        return Some(dir.join(name));
+    }
+    rfd::FileDialog::new()
+        .set_title("Save file")
+        .set_file_name(name)
+        .set_parent(window)
+        .save_file()
+}
+
+#[cfg(not(windows))]
+fn choose_save_path(_window: &Window, smoke_dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+    if let Some(dir) = smoke_dir {
+        return Some(dir.join(name));
+    }
+    Some(platform::fallback_save_dir().join(name))
+}
+
+#[cfg(windows)]
+fn build_webview<'a>(builder: WebViewBuilder<'a>, window: &Window) -> wry::Result<WebView> {
+    builder.build(window)
+}
+
+#[cfg(not(windows))]
+fn build_webview<'a>(builder: WebViewBuilder<'a>, window: &Window) -> wry::Result<WebView> {
+    use tao::platform::unix::WindowExtUnix;
+    use wry::WebViewBuilderExtUnix;
+    let vbox = window.default_vbox().expect("tao GTK window has a default vbox");
+    builder.build_gtk(vbox)
+}
+
+// ─── App ─────────────────────────────────────────────────────────────────────
+
+impl App {
+    fn init_script(&self, is_main: bool) -> String {
+        let mut script = String::from(bridge::BRIDGE_JS);
+        if self.is_smoke && is_main {
+            script.push_str("\n");
+            script.push_str(bridge::SMOKE_JS);
+        }
+        script
+    }
+
+    fn build_webview(
+        &mut self,
+        window: &Window,
+        custom_id: &str,
+        path: &str,
+        opener: Option<WindowId>,
+    ) -> Result<WebView, String> {
+        let init = self.init_script(opener.is_none());
+        let register_protocol = cfg!(windows) || !self.protocol_registered;
+        let proxy_ipc = self.proxy.clone();
+        let proxy_nav = self.proxy.clone();
+        let proxy_new = self.proxy.clone();
+        let wid_ipc = window.id();
+        let wid_title = window.id();
+        let mut builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_initialization_script(init);
+        if register_protocol {
+            // On Windows wry registers the scheme per webview; on Linux/GTK it
+            // is registered once on the shared WebContext and inherited.
+            builder = builder.with_custom_protocol("labu".into(), |_id, req| assets::protocol_response(&req));
+        }
+        builder = builder
+            .with_ipc_handler(move |req: wry::http::Request<String>| {
+                let _ = proxy_ipc.send_event(UserEvent::Ipc {
+                    window_id: wid_ipc,
+                    body: req.body().clone(),
+                });
+            })
+            .with_navigation_handler(move |url| {
+                if is_app_url(&url) {
+                    true
+                } else {
+                    let _ = proxy_nav.send_event(UserEvent::OpenExternal(url));
+                    false
+                }
+            })
+            .with_new_window_req_handler(move |url, _features| {
+                if !is_app_url(&url) {
+                    let _ = proxy_new.send_event(UserEvent::OpenExternal(url));
+                }
+                NewWindowResponse::Deny
+            })
+            .with_download_started_handler(|_url, _path| false)
+            .with_clipboard(true)
+            .with_background_color((9, 10, 16, 255))
+            .with_devtools(cfg!(debug_assertions));
+        #[cfg(windows)]
+        {
+            use wry::WebViewBuilderExtWindows;
+            builder = builder.with_browser_accelerator_keys(cfg!(debug_assertions));
+        }
+        if let Some(opener) = opener {
+            let popup_id = custom_id.to_string();
+            let proxy_load = self.proxy.clone();
+            builder = builder.with_on_page_load_handler(move |event, _url| {
+                if matches!(event, PageLoadEvent::Finished) {
+                    let _ = proxy_load.send_event(UserEvent::PopupLoaded {
+                        opener,
+                        popup_id: popup_id.clone(),
+                    });
+                }
+            });
+            let proxy_title = self.proxy.clone();
+            builder = builder.with_document_title_changed_handler(move |title| {
+                let _ = proxy_title.send_event(UserEvent::Title {
+                    window_id: wid_title,
+                    title,
+                });
+            });
+        }
+        builder = builder.with_url(format!("{APP_BASE}{path}"));
+        let result = build_webview(builder, window).map_err(|e| e.to_string());
+        if result.is_ok() {
+            self.protocol_registered = true;
+        }
+        result
+    }
+
+    fn create_main(&mut self, window: Window) -> Result<(), String> {
+        let wid = window.id();
+        let webview = self.build_webview(&window, "main", "/", None)?;
+        let (displays, current_display) = displays_for(&window);
+        let payload = bridge::displays_payload(&displays, current_display);
+        let displays_json = serde_json::to_string(&payload).unwrap_or_default();
+        let app_window = AppWindow {
+            window,
+            webview,
+            custom_id: "main".to_string(),
+            opener: None,
+            displays,
+            current_display,
+            displays_json,
+            fullscreen: false,
+            logical_xy: (0.0, 0.0),
+        };
+        app_window.window.set_visible(true);
+        app_window.window.set_focus();
+        self.windows.insert(wid, app_window);
+        self.by_custom_id.insert("main".to_string(), wid);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_popup(
+        &mut self,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+        opener: WindowId,
+        id: String,
+        _name: String,
+        path: String,
+        x: Option<f64>,
+        y: Option<f64>,
+        w: Option<f64>,
+        h: Option<f64>,
+    ) {
+        if !valid_popup_path(&path) {
+            return;
+        }
+        if let Some(existing) = self.by_custom_id.get(&id).copied() {
+            if let Some(win) = self.windows.get(&existing) {
+                win.window.set_focus();
+            }
+            return;
+        }
+        let Some((displays, current)) = self.windows.get(&opener).map(|w| (w.displays.clone(), w.current_display)) else {
+            return;
+        };
+        let width = w.unwrap_or(POPUP_W).clamp(320.0, 4096.0);
+        let height = h.unwrap_or(POPUP_H).clamp(240.0, 4096.0);
+        let (lx, ly) = match (x, y) {
+            (Some(x), Some(y)) => (x, y),
+            _ => {
+                let d = displays.get(current).or_else(|| displays.iter().find(|d| d.primary)).or_else(|| displays.first());
+                match d {
+                    Some(d) => (
+                        d.left + ((d.width - width) / 2.0).max(0.0),
+                        d.top + ((d.height - height) / 2.0).max(0.0),
+                    ),
+                    None => (60.0, 40.0),
                 }
             }
-            "--help" | "-h" => {
-                print_help();
+        };
+        let (px, py) = bridge::logical_to_physical(&displays, lx, ly);
+        let (pw, ph) = bridge::logical_size_to_physical(&displays, width, height);
+        let mut builder = WindowBuilder::new()
+            .with_title(popup_title(&path))
+            .with_inner_size(PhysicalSize::new(pw.max(200), ph.max(150)))
+            .with_position(PhysicalPosition::new(px, py))
+            .with_visible(false);
+        if let Some(icon) = app_icon() {
+            builder = builder.with_window_icon(Some(icon));
+        }
+        let window = match builder.build(elwt) {
+            Ok(win) => win,
+            Err(e) => {
+                eprintln!("Khristian Labu: cannot create popup window: {e}");
                 return;
+            }
+        };
+        let wid = window.id();
+        let webview = match self.build_webview(&window, &id, &path, Some(opener)) {
+            Ok(wv) => wv,
+            Err(e) => {
+                eprintln!("Khristian Labu: cannot open popup webview: {e}");
+                return;
+            }
+        };
+        let (win_displays, win_current) = displays_for(&window);
+        let payload = bridge::displays_payload(&win_displays, win_current);
+        let displays_json = serde_json::to_string(&payload).unwrap_or_default();
+        let app_window = AppWindow {
+            window,
+            webview,
+            custom_id: id.clone(),
+            opener: Some(opener),
+            displays: win_displays,
+            current_display: win_current,
+            displays_json,
+            fullscreen: false,
+            logical_xy: (lx, ly),
+        };
+        app_window.window.set_visible(true);
+        app_window.window.set_focus();
+        self.windows.insert(wid, app_window);
+        self.by_custom_id.insert(id, wid);
+    }
+
+    fn close_window(&mut self, wid: WindowId, control_flow: &mut ControlFlow) {
+        let Some(app_window) = self.windows.remove(&wid) else {
+            return;
+        };
+        self.by_custom_id.remove(&app_window.custom_id);
+        let is_main = app_window.custom_id == "main";
+        let opener = app_window.opener;
+        let popup_id = app_window.custom_id.clone();
+        drop(app_window); // closes the native window (and its webview)
+        if is_main {
+            *control_flow = ControlFlow::Exit;
+            return;
+        }
+        if let Some(opener_wid) = opener {
+            if let Some(ow) = self.windows.get(&opener_wid) {
+                let _ = ow.webview.evaluate_script(&bridge::popup_event_script(&popup_id, "closed"));
+            }
+        }
+    }
+
+    fn refresh_displays(&mut self, wid: WindowId) {
+        let Some(win) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let (displays, current) = displays_for(&win.window);
+        let payload = bridge::displays_payload(&displays, current);
+        let json = serde_json::to_string(&payload).unwrap_or_default();
+        win.displays = displays;
+        win.current_display = current;
+        if json != win.displays_json {
+            win.displays_json = json;
+            let _ = win.webview.evaluate_script(&bridge::push_displays_script(&payload));
+        }
+    }
+
+    fn on_window_event(&mut self, window_id: WindowId, event: WindowEvent, control_flow: &mut ControlFlow) {
+        match event {
+            WindowEvent::CloseRequested => self.close_window(window_id, control_flow),
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.refresh_displays(window_id);
             }
             _ => {}
         }
     }
 
-    let (listener, url) = match port {
-        Some(p) => match TcpListener::bind(("127.0.0.1", p)) {
-            Ok(l) => (l, format!("http://127.0.0.1:{p}/")),
-            Err(e) => fail(&format!("Cannot listen on port {p}: {e}")),
-        },
-        None => match TcpListener::bind(("127.0.0.1", DEFAULT_PORT)) {
-            Ok(l) => (l, format!("http://127.0.0.1:{DEFAULT_PORT}/")),
-            Err(_) => {
-                // Another copy of the app already serves the songbook.
-                if is_running(DEFAULT_PORT) {
-                    if !no_open {
-                        open_window(&format!("http://127.0.0.1:{DEFAULT_PORT}/"));
-                    }
-                    return;
-                }
-                match TcpListener::bind(("127.0.0.1", 0)) {
-                    Ok(l) => {
-                        let p = l.local_addr().map(|a| a.port()).unwrap_or(DEFAULT_PORT);
-                        (l, format!("http://127.0.0.1:{p}/"))
-                    }
-                    Err(e) => fail(&format!("Cannot start the local server: {e}")),
-                }
+    fn on_user_event(&mut self, ev: UserEvent, elwt: &EventLoopWindowTarget<UserEvent>, control_flow: &mut ControlFlow) {
+        match ev {
+            UserEvent::OpenExternal(url) => {
+                platform::open_external(&url);
             }
-        },
-    };
-
-    let _ = listener.set_nonblocking(true);
-    LAST_REQUEST.store(now_secs(), Ordering::Relaxed);
-    println!(
-        "Khristian Labu {} is running at {url}",
-        env!("CARGO_PKG_VERSION")
-    );
-    println!("Close the app window to quit.");
-
-    let (mut mode, mut child) = if no_open {
-        (Mode::ServerOnly, None)
-    } else {
-        match launch_app(&url) {
-            Launch::Window(c) => (Mode::Window, Some(c)),
-            Launch::Browser => (Mode::Browser, None),
-            Launch::None => (Mode::ServerOnly, None),
-        }
-    };
-    let launched_at = Instant::now();
-    let mut next_check = Instant::now();
-
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                LAST_REQUEST.store(now_secs(), Ordering::Relaxed);
-                std::thread::spawn(move || handle_connection(stream));
-            }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
-        }
-
-        if Instant::now() >= next_check {
-            next_check = Instant::now() + Duration::from_secs(1);
-            let idle = now_secs().saturating_sub(LAST_REQUEST.load(Ordering::Relaxed));
-            if let Some(c) = child.as_mut() {
-                match c.try_wait() {
-                    Ok(Some(_)) => {
-                        child = None;
-                        if launched_at.elapsed() < Duration::from_secs(3) {
-                            // The browser handed the URL to a profile that was already open.
-                            mode = Mode::Browser;
-                        } else {
-                            // The app window closed.
-                            break;
+            UserEvent::Title { window_id, title } => {
+                if let Some(win) = self.windows.get(&window_id) {
+                    if win.custom_id != "main" {
+                        let t = title.trim();
+                        if !t.is_empty() {
+                            win.window.set_title(t);
                         }
                     }
-                    Ok(None) => {}
-                    Err(_) => {
-                        child = None;
-                        mode = Mode::Browser;
+                }
+            }
+            UserEvent::PopupLoaded { opener, popup_id } => {
+                if let Some(win) = self.windows.get(&opener) {
+                    let _ = win.webview.evaluate_script(&bridge::popup_event_script(&popup_id, "load"));
+                }
+            }
+            UserEvent::Ipc { window_id, body } => self.on_ipc(window_id, body, elwt, control_flow),
+        }
+    }
+
+    fn on_ipc(
+        &mut self,
+        wid: WindowId,
+        body: String,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+        control_flow: &mut ControlFlow,
+    ) {
+        let msg: bridge::Incoming = match serde_json::from_str(&body) {
+            Ok(m) => m,
+            Err(e) => {
+                if self.is_smoke {
+                    self.fail_smoke(&format!("Invalid IPC message: {e}: {body}"));
+                }
+                return;
+            }
+        };
+        match msg {
+            bridge::Incoming::SaveFile { id, name, data, .. } => {
+                let result = self.save_file(wid, &name, &data);
+                self.reply(wid, &id, &result);
+            }
+            bridge::Incoming::GetDisplays { id } => {
+                let payload = match self.windows.get(&wid) {
+                    Some(win) => {
+                        let (displays, current) = displays_for(&win.window);
+                        bridge::displays_payload(&displays, current)
+                    }
+                    None => json!({ "screens": [], "current": 0 }),
+                };
+                self.reply(wid, &id, &payload);
+            }
+            bridge::Incoming::OpenExternal { url } => {
+                platform::open_external(&url);
+            }
+            bridge::Incoming::PopupOpen { id, name, url, x, y, w, h } => {
+                self.create_popup(elwt, wid, id, name, url, x, y, w, h);
+            }
+            bridge::Incoming::PopupMove { id, x, y } => {
+                if let Some(wid) = self.by_custom_id.get(&id).copied() {
+                    if let Some(win) = self.windows.get_mut(&wid) {
+                        let (displays, _) = displays_for(&win.window);
+                        let (px, py) = bridge::logical_to_physical(&displays, x, y);
+                        win.logical_xy = (x, y);
+                        win.window.set_outer_position(PhysicalPosition::new(px, py));
                     }
                 }
             }
-            let idle_exit = (mode == Mode::Browser && idle >= BROWSER_IDLE_EXIT_SECS)
-                || (mode == Mode::Window && idle >= TRACKED_IDLE_EXIT_SECS);
-            if idle_exit {
-                break;
-            }
-        }
-    }
-}
-
-fn request_header(req: &[u8], name: &str) -> Option<String> {
-    let text = String::from_utf8_lossy(req);
-    let mut lines = text.split("\r\n");
-    lines.next()?; // request line
-    for line in lines {
-        if line.is_empty() {
-            break;
-        }
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        if key.eq_ignore_ascii_case(name) {
-            return Some(value.trim().to_ascii_lowercase());
-        }
-    }
-    None
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-fn print_help() {
-    println!("Khristian Labu for Windows (portable)");
-    println!();
-    println!("Usage:");
-    println!("  khristian-labu-windows-x64-portable.exe              Start the app and open its window");
-    println!("  khristian-labu-windows-x64-portable.exe --no-open    Start the local server only");
-    println!("  khristian-labu-windows-x64-portable.exe --port 47823 Use a chosen port");
-}
-
-fn fail(message: &str) -> ! {
-    eprintln!("Khristian Labu: {message}");
-    std::process::exit(1);
-}
-
-// ─── Browser launch ──────────────────────────────────────────────────────────
-
-#[cfg(windows)]
-fn launch_app(url: &str) -> Launch {
-    if let Some(exe) = find_browser() {
-        if let Some(child) = spawn_app_window(&exe, url) {
-            return Launch::Window(child);
-        }
-    }
-    if start_default_browser(url) {
-        Launch::Browser
-    } else {
-        Launch::None
-    }
-}
-
-#[cfg(not(windows))]
-fn launch_app(url: &str) -> Launch {
-    use std::process::{Command, Stdio};
-    match Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(_) => Launch::Browser,
-        Err(_) => Launch::None,
-    }
-}
-
-fn open_window(url: &str) {
-    #[cfg(windows)]
-    {
-        if let Some(exe) = find_browser() {
-            if spawn_app_window(&exe, url).is_some() {
-                return;
-            }
-        }
-        let _ = start_default_browser(url);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = launch_app(url);
-    }
-}
-
-#[cfg(windows)]
-fn find_browser() -> Option<std::path::PathBuf> {
-    use std::path::PathBuf;
-    let bases: Vec<PathBuf> = ["ProgramFiles(x86)", "ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]
-        .iter()
-        .filter_map(|var| std::env::var(var).ok())
-        .map(PathBuf::from)
-        .collect();
-    for rel in [
-        r"Microsoft\Edge\Application\msedge.exe",
-        r"Google\Chrome\Application\chrome.exe",
-    ] {
-        for base in &bases {
-            let candidate = base.join(rel);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-#[cfg(windows)]
-fn profile_dir() -> std::path::PathBuf {
-    use std::path::PathBuf;
-    // Portable data lives next to the exe so favorites, playlists and settings
-    // move with the exe and never touch a normal browser profile.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let portable = dir.join("KhristianLabu-data").join("profile");
-            if std::fs::create_dir_all(&portable).is_ok() {
-                return portable;
-            }
-        }
-    }
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let fallback = base.join("KhristianLabu").join("profile");
-    let _ = std::fs::create_dir_all(&fallback);
-    fallback
-}
-
-#[cfg(windows)]
-fn spawn_app_window(exe: &std::path::Path, url: &str) -> Option<Child> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let profile = profile_dir();
-    Command::new(exe)
-        .arg(format!("--app={url}"))
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("--window-size=1360,900")
-        .arg("--no-first-run")
-        .arg("--no-default-browser-check")
-        .arg("--disable-background-mode")
-        .arg("--disable-features=msEdgeStartupBoost")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .ok()
-}
-
-#[cfg(windows)]
-fn start_default_browser(url: &str) -> bool {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000)
-        .spawn()
-        .is_ok()
-}
-
-// ─── Local server ────────────────────────────────────────────────────────────
-
-fn is_running(port: u16) -> bool {
-    let addr: SocketAddr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
-    let req = format!(
-        "GET /version.json HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    );
-    if stream.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
-    let mut buf = [0u8; 512];
-    let n = stream.read(&mut buf).unwrap_or(0);
-    let text = String::from_utf8_lossy(&buf[..n]);
-    text.starts_with("HTTP/1.1 200") && text.contains("application/json")
-}
-
-fn handle_connection(mut stream: TcpStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-
-    let mut buf = [0u8; 4096];
-    let mut req = Vec::with_capacity(1024);
-    while req.len() < 16384 {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                req.extend_from_slice(&buf[..n]);
-                if req.windows(4).any(|w| w == b"\r\n\r\n") {
-                    break;
+            bridge::Incoming::PopupResize { id, w, h } => {
+                if let Some(wid) = self.by_custom_id.get(&id).copied() {
+                    if let Some(win) = self.windows.get_mut(&wid) {
+                        let (displays, _) = displays_for(&win.window);
+                        let (pw, ph) = bridge::logical_size_to_physical(&displays, w, h);
+                        win.window.set_inner_size(PhysicalSize::new(pw.max(200), ph.max(150)));
+                    }
                 }
             }
-            Err(_) => break,
-        }
-    }
-    if req.is_empty() {
-        return;
-    }
-
-    let line_end = req.iter().position(|&b| b == b'\n').unwrap_or(req.len());
-    let line = String::from_utf8_lossy(&req[..line_end]);
-    let line = line.trim_end_matches('\r');
-    let mut parts = line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    let head_only = method == "HEAD";
-    if method != "GET" && method != "HEAD" {
-        respond(
-            &mut stream,
-            405,
-            "Method Not Allowed",
-            "text/plain; charset=utf-8",
-            b"Method Not Allowed",
-            false,
-        );
-        return;
-    }
-
-    // Only answer requests addressed to this local server. This blocks DNS
-    // rebinding from a website that resolves its own host name to 127.0.0.1.
-    let port = stream.local_addr().map(|addr| addr.port()).unwrap_or(0);
-    let host = request_header(&req, "host").unwrap_or_default();
-    let allowed_host = host == "127.0.0.1"
-        || host == "localhost"
-        || host == format!("127.0.0.1:{port}")
-        || host == format!("localhost:{port}");
-    if !allowed_host {
-        respond(
-            &mut stream,
-            403,
-            "Forbidden",
-            "text/plain; charset=utf-8",
-            b"Forbidden",
-            head_only,
-        );
-        return;
-    }
-
-    let raw_path = target
-        .split(|c| c == '?' || c == '#')
-        .next()
-        .unwrap_or("/");
-    let decoded = match percent_decode(raw_path) {
-        Some(path) => path,
-        None => {
-            respond(
-                &mut stream,
-                400,
-                "Bad Request",
-                "text/plain; charset=utf-8",
-                b"Bad Request",
-                head_only,
-            );
-            return;
-        }
-    };
-    let trimmed = decoded.trim_start_matches('/');
-    if decoded.contains('\0')
-        || decoded.contains('\\')
-        || trimmed.split('/').any(|seg| seg == ".." || seg == ".")
-    {
-        respond(
-            &mut stream,
-            404,
-            "Not Found",
-            "text/plain; charset=utf-8",
-            b"Not Found",
-            head_only,
-        );
-        return;
-    }
-    let key = if trimmed.is_empty() {
-        "index.html"
-    } else {
-        trimmed
-    };
-
-    let entry = embedded::FILES
-        .binary_search_by(|probe| probe.0.cmp(key))
-        .ok()
-        .map(|idx| &embedded::FILES[idx]);
-    match entry {
-        Some((_, body, mime)) => respond(&mut stream, 200, "OK", mime, body, head_only),
-        None => respond(
-            &mut stream,
-            404,
-            "Not Found",
-            "text/plain; charset=utf-8",
-            b"Not Found",
-            head_only,
-        ),
-    }
-}
-
-fn respond(
-    stream: &mut TcpStream,
-    status: u16,
-    reason: &str,
-    content_type: &str,
-    body: &[u8],
-    head_only: bool,
-) {
-    let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    if !head_only {
-        let _ = stream.write_all(body);
-    }
-    let _ = stream.flush();
-}
-
-fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return None;
+            bridge::Incoming::PopupFocus { id } => {
+                if let Some(wid) = self.by_custom_id.get(&id).copied() {
+                    if let Some(win) = self.windows.get(&wid) {
+                        win.window.set_focus();
+                    }
+                }
             }
-            let hi = hex_value(bytes[i + 1])?;
-            let lo = hex_value(bytes[i + 2])?;
-            out.push(hi * 16 + lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
+            bridge::Incoming::PopupClose { id } => {
+                if let Some(wid) = self.by_custom_id.get(&id).copied() {
+                    if wid != self.by_custom_id.get("main").copied().unwrap_or(wid) {
+                        self.close_window(wid, control_flow);
+                    }
+                }
+            }
+            bridge::Incoming::CloseSelf => {
+                self.close_window(wid, control_flow);
+            }
+            bridge::Incoming::SetFullscreen { on, display } => {
+                if let Some(win) = self.windows.get_mut(&wid) {
+                    if on {
+                        let monitor = display
+                            .and_then(|i| win.displays.get(i))
+                            .and_then(|d| find_monitor(&win.window, d))
+                            .or_else(|| win.window.current_monitor());
+                        win.window.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+                        win.fullscreen = true;
+                    } else {
+                        win.window.set_fullscreen(None);
+                        win.fullscreen = false;
+                    }
+                }
+            }
+            bridge::Incoming::Smoke { ok, payload, .. } => {
+                self.finish_smoke(ok, payload);
+            }
         }
     }
-    String::from_utf8(out).ok()
+
+    fn reply(&self, wid: WindowId, id: &str, payload: &Value) {
+        if let Some(win) = self.windows.get(&wid) {
+            let _ = win.webview.evaluate_script(&bridge::resolve_script(id, payload));
+        }
+    }
+
+    fn save_file(&mut self, wid: WindowId, name: &str, data_b64: &str) -> Value {
+        let bytes = match bridge::decode_base64(data_b64) {
+            Ok(b) => b,
+            Err(e) => return json!({ "ok": false, "error": e }),
+        };
+        let safe = bridge::sanitize_file_name(name);
+        let Some(win) = self.windows.get(&wid) else {
+            return json!({ "ok": false, "error": "Window is closed" });
+        };
+        let Some(path) = choose_save_path(&win.window, self.smoke_dir.as_deref(), &safe) else {
+            return json!({ "ok": false, "cancelled": true });
+        };
+        match std::fs::write(&path, &bytes) {
+            Ok(()) => json!({ "ok": true, "path": path.display().to_string() }),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        }
+    }
+
+    fn write_smoke_report(&self, report: &Value) {
+        let text = serde_json::to_string(report).unwrap_or_else(|_| "{\"ok\":false}".to_string());
+        println!("LABU_SMOKE {text}");
+        let _ = std::io::stdout().flush();
+        if let Some(path) = &self.smoke_output {
+            let _ = std::fs::write(path, &text);
+        }
+    }
+
+    fn finish_smoke(&mut self, js_ok: bool, payload: Value) -> ! {
+        let rust_save_ok = match &self.smoke_dir {
+            Some(dir) => std::fs::read_to_string(dir.join("smoke-save.txt"))
+                .map(|s| s == "hello smoke")
+                .unwrap_or(false),
+            None => false,
+        };
+        let origin = payload.get("origin").and_then(|v| v.as_str()).unwrap_or("");
+        let origin_ok = origin == APP_ORIGIN;
+        let ok = js_ok && rust_save_ok && origin_ok;
+        let report = json!({
+            "ok": ok,
+            "jsOk": js_ok,
+            "rustSaveOk": rust_save_ok,
+            "originOk": origin_ok,
+            "expectedOrigin": APP_ORIGIN,
+            "version": env!("CARGO_PKG_VERSION"),
+            "os": std::env::consts::OS,
+            "checks": payload,
+        });
+        self.write_smoke_report(&report);
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    fn fail_smoke(&mut self, message: &str) -> ! {
+        let report = json!({ "ok": false, "error": message, "version": env!("CARGO_PKG_VERSION") });
+        self.write_smoke_report(&report);
+        std::process::exit(2);
+    }
 }
 
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parses_cli_options() {
+        assert_eq!(Options::parse(args(&[])).unwrap(), Options::default());
+        assert_eq!(
+            Options::parse(args(&["--smoke-test", "--smoke-output", "C:\\x\\out.json"])).unwrap(),
+            Options {
+                smoke_test: true,
+                smoke_output: Some(PathBuf::from("C:\\x\\out.json")),
+                help: false,
+                version: false,
+            }
+        );
+        assert!(Options::parse(args(&["--smoke-output"])).is_err());
+        assert!(Options::parse(args(&["--bogus"])).is_err());
+        assert!(Options::parse(args(&["--help"])).unwrap().help);
+    }
+
+    #[test]
+    fn recognises_app_urls() {
+        assert!(is_app_url("labu://localhost/"));
+        assert!(is_app_url("labu://localhost"));
+        assert!(is_app_url("labu://localhost/projection.html?x=1#y"));
+        assert!(is_app_url("http://labu.localhost/app.js"));
+        assert!(!is_app_url("https://example.com/"));
+        assert!(!is_app_url("http://labu.localhost.evil.com/"));
+        assert!(!is_app_url("labu://localhost.evil.com/"));
+        assert!(!is_app_url("file:///C:/x"));
+    }
+
+    #[test]
+    fn validates_popup_paths() {
+        assert!(valid_popup_path("/presenter.html"));
+        assert!(valid_popup_path("/projection.html?v=2#x"));
+        assert!(!valid_popup_path("presenter.html"));
+        assert!(!valid_popup_path("//evil.com/x"));
+        assert!(!valid_popup_path("/a\\b"));
+        assert!(!valid_popup_path("http://labu.localhost/presenter.html"));
+        assert!(!valid_popup_path("/a\0b"));
+    }
+
+    #[test]
+    fn popup_titles_match_pages() {
+        assert_eq!(popup_title("/projection.html"), "Projector — Khristian Labu");
+        assert_eq!(popup_title("/presenter.html?x=1"), "Presenter View — Khristian Labu");
+        assert_eq!(popup_title("/other.html"), APP_TITLE);
     }
 }

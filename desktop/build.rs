@@ -36,8 +36,43 @@ fn main() {
     generated.push_str("];\n");
     fs::write(out_dir.join("embedded.rs"), generated).expect("write embedded.rs");
 
+    write_icon(&manifest_dir, &out_dir);
+
     #[cfg(windows)]
     embed_windows_resources(&manifest_dir);
+}
+
+// Decode the PNG app icon once at build time into raw RGBA so the code can
+// create the native window icon without a PNG decoder in the binary.
+fn write_icon(manifest_dir: &Path, out_dir: &Path) {
+    let icon_path = manifest_dir.join("..").join("web").join("icon-512.png");
+    println!("cargo:rerun-if-changed={}", icon_path.display());
+    let file = fs::File::open(&icon_path).expect("open web/icon-512.png");
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().expect("read icon header");
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).expect("decode icon frame");
+    let frame = &buf[..info.buffer_size()];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => frame.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity(frame.len() / 3 * 4);
+            for px in frame.chunks_exact(3) {
+                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            out
+        }
+        other => panic!("web/icon-512.png has unsupported color type {other:?}"),
+    };
+    let width = info.width;
+    let height = info.height;
+    assert_eq!(rgba.len(), (width * height * 4) as usize, "icon RGBA size");
+    fs::write(out_dir.join("icon.rgba"), &rgba).expect("write icon.rgba");
+    let generated = format!(
+        "pub const WIDTH: u32 = {width};\npub const HEIGHT: u32 = {height};\npub static RGBA: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/icon.rgba\"));\n"
+    );
+    fs::write(out_dir.join("icon.rs"), generated).expect("write icon.rs");
 }
 
 fn collect_files(

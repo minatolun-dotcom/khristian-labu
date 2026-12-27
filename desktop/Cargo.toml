@@ -9,6 +9,19 @@ license = "MIT"
 name = "khristian-labu"
 path = "src/main.rs"
 
+[dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.38"
+wry = "0.58"
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
+[build-dependencies]
+png = "0.17"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
